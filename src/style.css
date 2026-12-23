@@ -586,29 +586,6 @@ label:focus-visible {
   background: rgba(255, 255, 255, 0.12);
 }
 
-.noteflow-row {
-  display: flex;
-  gap: 8px;
-}
-
-.btn-outline-sm {
-  flex: 1;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: rgba(15, 28, 56, 0.9);
-  color: var(--text-main);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-
-.btn-outline-sm:hover {
-  border-color: var(--cyan);
-  background: rgba(0, 229, 255, 0.12);
-}
-
 /* Sliders */
 .slider-group {
   display: flex;

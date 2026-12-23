@@ -235,25 +235,14 @@ function renderAppShell(): HTMLElement {
             </div>
 
             <label id="audio-dropzone" class="dropzone">
-              <input id="audio-file-input" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,.noteflow" />
-              <div class="dropzone-main">拖入或点击上传本地 MP3 / WAV（或 .noteflow 项目）</div>
-              <div class="dropzone-sub">纯浏览器本地解析，无需后端、不上传云端</div>
+              <input id="audio-file-input" type="file" multiple accept=".mp3,.wav,audio/mpeg,audio/wav,.noteflow,.json,application/json" />
+              <div class="dropzone-main">拖入或点击导入音频 / NoteFlow 曲谱</div>
+              <div class="dropzone-sub">支持 .noteflow 项目包、MP3 / WAV，或同时选择音频 + NoteFlow JSON（纯本地解析）</div>
             </label>
 
             <div id="local-audio-chip" class="file-chip-row hidden">
               <span id="local-audio-name"></span>
               <button id="clear-audio-btn" type="button" class="chip-clear-btn">清除</button>
-            </div>
-
-            <div class="section-title" style="margin-top:4px;">
-              <span>NoteFlow 精修导入</span>
-              <span class="optional-tag">可选 · 无 NoteFlow 可直接忽略</span>
-            </div>
-            <div class="noteflow-row">
-              <button id="import-nf-json-btn" type="button" class="btn-outline-sm">导入 NoteFlow JSON</button>
-              <button id="import-nf-proj-btn" type="button" class="btn-outline-sm">直接导入 .noteflow 包</button>
-              <input id="nf-json-input" type="file" accept=".json,application/json" style="display:none;" />
-              <input id="nf-proj-input" type="file" accept=".noteflow,.zip" style="display:none;" />
             </div>
 
             <div id="noteflow-chip" class="file-chip-row noteflow hidden">
@@ -469,10 +458,6 @@ function bootstrap(): void {
     localAudioName: document.getElementById('local-audio-name') as HTMLElement,
     clearAudioBtn: document.getElementById('clear-audio-btn') as HTMLButtonElement,
 
-    importNfJsonBtn: document.getElementById('import-nf-json-btn') as HTMLButtonElement,
-    importNfProjBtn: document.getElementById('import-nf-proj-btn') as HTMLButtonElement,
-    nfJsonInput: document.getElementById('nf-json-input') as HTMLInputElement,
-    nfProjInput: document.getElementById('nf-proj-input') as HTMLInputElement,
     noteflowChip: document.getElementById('noteflow-chip') as HTMLElement,
     noteflowName: document.getElementById('noteflow-name') as HTMLElement,
     clearNfBtn: document.getElementById('clear-nf-btn') as HTMLButtonElement,
@@ -649,39 +634,21 @@ function bootstrap(): void {
     refreshTrackSelectionUI();
   });
 
-  async function handleIncomingAudioOrArchive(file: File): Promise<void> {
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.noteflow')) {
-      await handleNoteFlowArchiveFile(file);
-      return;
-    }
-    if (!lower.endsWith('.mp3') && !lower.endsWith('.wav')) {
-      showStatus('error', '仅支持 MP3、WAV 音频文件或 .noteflow 项目包。');
-      return;
-    }
-    uploadedAudioFile = file;
-    if (importedNoteFlow?.originalAudioBytes) {
-      importedNoteFlow = null;
-      importedNoteFlowLabel = '';
-    }
-    showStatus('info', `已选择本地音频：${file.name}`);
-    refreshTrackSelectionUI();
-  }
-
-  async function handleNoteFlowJsonFile(file: File): Promise<void> {
+  async function handleNoteFlowJsonFile(file: File): Promise<boolean> {
     try {
       const text = await file.text();
       importedNoteFlow = parseNoteFlowJson(text, file.name.replace(/\.json$/i, ''));
       importedNoteFlowLabel = file.name;
-      showStatus('info', `已加载 NoteFlow JSON（${importedNoteFlow.notes.length} 个音符），请搭配对应本地音频开始。`);
       refreshTrackSelectionUI();
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'NoteFlow JSON 解析失败';
       showStatus('error', `JSON 导入失败：${message}`);
+      return false;
     }
   }
 
-  async function handleNoteFlowArchiveFile(file: File): Promise<void> {
+  async function handleNoteFlowArchiveFile(file: File): Promise<boolean> {
     try {
       const buffer = await file.arrayBuffer();
       importedNoteFlow = parseNoteFlowArchive(buffer, file.name);
@@ -690,15 +657,65 @@ function bootstrap(): void {
       const stemHint = importedNoteFlow.drumsAudioBytes ? '含纯鼓轨' : '含原曲音频';
       showStatus('info', `已导入 .noteflow 项目（${importedNoteFlow.notes.length} 个音符，${stemHint}），可直接开始游戏。`);
       refreshTrackSelectionUI();
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : '.noteflow 项目解析失败';
       showStatus('error', `.noteflow 导入失败：${message}`);
+      return false;
+    }
+  }
+
+  async function handleIncomingFiles(files: FileList | File[]): Promise<void> {
+    const list = Array.from(files);
+    if (!list.length) return;
+
+    const archive = list.find((file) => file.name.toLowerCase().endsWith('.noteflow'));
+    if (archive) {
+      await handleNoteFlowArchiveFile(archive);
+      return;
+    }
+
+    let audioLoaded = false;
+    let jsonLoaded = false;
+    const unsupported: string[] = [];
+
+    for (const file of list) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.mp3') || lower.endsWith('.wav')) {
+        uploadedAudioFile = file;
+        if (importedNoteFlow?.originalAudioBytes) {
+          importedNoteFlow = null;
+          importedNoteFlowLabel = '';
+        }
+        audioLoaded = true;
+      } else if (lower.endsWith('.json')) {
+        const ok = await handleNoteFlowJsonFile(file);
+        if (!ok) return;
+        jsonLoaded = true;
+      } else {
+        unsupported.push(file.name);
+      }
+    }
+
+    refreshTrackSelectionUI();
+    if (!audioLoaded && !jsonLoaded) {
+      showStatus('error', `仅支持 .noteflow、MP3、WAV 或 NoteFlow JSON 文件（无法识别：${unsupported.join('、')}）。`);
+      return;
+    }
+
+    if (uploadedAudioFile && importedNoteFlow && !importedNoteFlow.originalAudioBytes) {
+      showStatus('info', `已配对本地音频与 NoteFlow 曲谱（${importedNoteFlow.notes.length} 个音符），可直接开始游戏。`);
+    } else if (audioLoaded && uploadedAudioFile) {
+      showStatus('info', `已选择本地音频：${uploadedAudioFile.name}`);
+    } else if (jsonLoaded && importedNoteFlow) {
+      showStatus('info', `已加载 NoteFlow JSON（${importedNoteFlow.notes.length} 个音符），请再拖入或选择对应 MP3 / WAV 音频。`);
     }
   }
 
   el.audioFileInput.addEventListener('change', () => {
-    const file = el.audioFileInput.files?.[0];
-    if (file) void handleIncomingAudioOrArchive(file);
+    if (el.audioFileInput.files?.length) {
+      void handleIncomingFiles(el.audioFileInput.files);
+    }
     el.audioFileInput.value = '';
   });
 
@@ -712,12 +729,8 @@ function bootstrap(): void {
   el.audioDropzone.addEventListener('drop', (e) => {
     e.preventDefault();
     el.audioDropzone.classList.remove('drag-over');
-    const file = e.dataTransfer?.files?.[0];
-    if (!file) return;
-    if (file.name.toLowerCase().endsWith('.json')) {
-      void handleNoteFlowJsonFile(file);
-    } else {
-      void handleIncomingAudioOrArchive(file);
+    if (e.dataTransfer?.files?.length) {
+      void handleIncomingFiles(e.dataTransfer.files);
     }
   });
 
@@ -725,21 +738,6 @@ function bootstrap(): void {
     uploadedAudioFile = null;
     showStatus('hidden');
     refreshTrackSelectionUI();
-  });
-
-  el.importNfJsonBtn.addEventListener('click', () => el.nfJsonInput.click());
-  el.importNfProjBtn.addEventListener('click', () => el.nfProjInput.click());
-
-  el.nfJsonInput.addEventListener('change', () => {
-    const file = el.nfJsonInput.files?.[0];
-    if (file) void handleNoteFlowJsonFile(file);
-    el.nfJsonInput.value = '';
-  });
-
-  el.nfProjInput.addEventListener('change', () => {
-    const file = el.nfProjInput.files?.[0];
-    if (file) void handleNoteFlowArchiveFile(file);
-    el.nfProjInput.value = '';
   });
 
   el.clearNfBtn.addEventListener('click', () => {
