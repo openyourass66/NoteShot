@@ -1,11 +1,14 @@
 import * as THREE from 'three';
+import type { ArenaViewmodelPalette } from './arenaThemes';
 
 const { clamp, lerp } = THREE.MathUtils;
 
 const BASE_POS = new THREE.Vector3(0.225, -0.192, -0.53);
 const BASE_ROT = new THREE.Euler(0.018, 0.055, -0.022, 'YXZ');
 
-const TIER_ACCENT_COLORS = [0x00e5ff, 0x38bdf8, 0xffb703, 0xff3d71] as const;
+const DEFAULT_TIER_ACCENT_COLORS: readonly [number, number, number, number] = [
+  0x00e5ff, 0x38bdf8, 0xffb703, 0xff3d71,
+];
 
 export class FirstPersonViewmodel {
   readonly root = new THREE.Group();
@@ -15,8 +18,14 @@ export class FirstPersonViewmodel {
   private readonly muzzleFlash = new THREE.Group();
   private readonly flashMats: THREE.MeshBasicMaterial[] = [];
   private readonly muzzleLight: THREE.PointLight;
+  private readonly keyLight: THREE.PointLight;
+  private readonly fillLight: THREE.PointLight;
+  private readonly frameMat: THREE.MeshStandardMaterial;
+  private readonly slideMat: THREE.MeshStandardMaterial;
+  private readonly sightMat: THREE.MeshBasicMaterial;
   private readonly railMat: THREE.MeshStandardMaterial;
 
+  private tierAccents: readonly [number, number, number, number] = DEFAULT_TIER_ACCENT_COLORS;
   private swayX = 0;
   private swayY = 0;
   private recoilKick = 0;
@@ -25,22 +34,22 @@ export class FirstPersonViewmodel {
   private slideBlowback = 0;
   private flashAge = 1;
   private readonly flashDuration = 0.042;
-  private readonly accentColor = new THREE.Color(TIER_ACCENT_COLORS[0]);
-  private readonly targetAccent = new THREE.Color(TIER_ACCENT_COLORS[0]);
+  private readonly accentColor = new THREE.Color(DEFAULT_TIER_ACCENT_COLORS[0]);
+  private readonly targetAccent = new THREE.Color(DEFAULT_TIER_ACCENT_COLORS[0]);
 
   constructor() {
     this.root.position.copy(BASE_POS);
     this.root.rotation.copy(BASE_ROT);
     this.root.add(this.gunPivot);
 
-    // Subtle camera-space rim light so dark tactical metal stays crisp inside the dark neon arena.
-    const keyLight = new THREE.PointLight(0xdbeafe, 1.35, 2.6, 1.6);
-    keyLight.position.set(-0.22, 0.32, 0.25);
-    this.root.add(keyLight);
+    // Subtle camera-space rim light so dark tactical metal stays crisp inside the arena.
+    this.keyLight = new THREE.PointLight(0xdbeafe, 1.35, 2.6, 1.6);
+    this.keyLight.position.set(-0.22, 0.32, 0.25);
+    this.root.add(this.keyLight);
 
-    const fillLight = new THREE.PointLight(0x38bdf8, 0.55, 2.2, 1.8);
-    fillLight.position.set(0.35, -0.1, -0.1);
-    this.root.add(fillLight);
+    this.fillLight = new THREE.PointLight(0x38bdf8, 0.55, 2.2, 1.8);
+    this.fillLight.position.set(0.35, -0.1, -0.1);
+    this.root.add(this.fillLight);
 
     // Materials
     const sleeveMat = new THREE.MeshStandardMaterial({
@@ -49,21 +58,24 @@ export class FirstPersonViewmodel {
     const gloveMat = new THREE.MeshStandardMaterial({
       color: 0x1b2232, roughness: 0.78, metalness: 0.14,
     });
-    const frameMat = new THREE.MeshStandardMaterial({
+    this.frameMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b, roughness: 0.56, metalness: 0.42,
     });
     const gripMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a, roughness: 0.84, metalness: 0.15,
     });
-    const slideMat = new THREE.MeshStandardMaterial({
+    this.slideMat = new THREE.MeshStandardMaterial({
       color: 0x334155, roughness: 0.34, metalness: 0.76,
     });
     const barrelMat = new THREE.MeshStandardMaterial({
       color: 0x1e2c42, roughness: 0.28, metalness: 0.82,
     });
-    const sightMat = new THREE.MeshBasicMaterial({
+    this.sightMat = new THREE.MeshBasicMaterial({
       color: 0x4bf0ff, toneMapped: false,
     });
+    const frameMat = this.frameMat;
+    const slideMat = this.slideMat;
+    const sightMat = this.sightMat;
     this.railMat = new THREE.MeshStandardMaterial({
       color: 0x00e5ff,
       emissive: new THREE.Color(0x00e5ff),
@@ -217,6 +229,19 @@ export class FirstPersonViewmodel {
     this.muzzleAnchor.add(this.muzzleFlash);
   }
 
+  applyTheme(palette: ArenaViewmodelPalette): void {
+    this.tierAccents = palette.tierAccents;
+    this.keyLight.color.setHex(palette.rimKeyColor);
+    this.fillLight.color.setHex(palette.rimFillColor);
+    this.slideMat.color.setHex(palette.slideColor);
+    this.frameMat.color.setHex(palette.frameColor);
+    this.sightMat.color.setHex(palette.sightColor);
+    this.accentColor.setHex(palette.tierAccents[0]);
+    this.targetAccent.setHex(palette.tierAccents[0]);
+    this.railMat.color.copy(this.accentColor);
+    this.railMat.emissive.copy(this.accentColor);
+  }
+
   addLookDelta(dx: number, dy: number): void {
     this.swayX = clamp(this.swayX - dx * 0.00024, -0.026, 0.026);
     this.swayY = clamp(this.swayY + dy * 0.0002, -0.022, 0.022);
@@ -284,7 +309,7 @@ export class FirstPersonViewmodel {
     this.slideGroup.position.z = this.slideBlowback;
 
     // Accent rail color follows combo tier & pulses gently with the beat
-    this.targetAccent.setHex(TIER_ACCENT_COLORS[comboTier]);
+    this.targetAccent.setHex(this.tierAccents[comboTier]);
     this.accentColor.lerp(this.targetAccent, 1 - Math.exp(-dt * 6));
     this.railMat.color.copy(this.accentColor);
     this.railMat.emissive.copy(this.accentColor);

@@ -16,6 +16,11 @@
   --amber-soft: rgba(255, 183, 3, 0.16);
   --emerald: #22d3a6;
   --violet: #a855f7;
+  --theme-accent: #00e5ff;
+  --theme-accent-2: #ff3d71;
+  --theme-glow: rgba(0, 229, 255, 0.34);
+  --target-melody: #00e5ff;
+  --target-drum: #ff3d71;
   --shadow-lg: 0 24px 60px rgba(0, 4, 16, 0.65), 0 0 1px rgba(0, 229, 255, 0.35);
   --shadow-sm: 0 10px 26px rgba(0, 4, 16, 0.45);
   --radius-lg: 20px;
@@ -356,7 +361,7 @@ label:focus-visible {
 }
 
 .panel-card.compact {
-  width: min(480px, 100%);
+  width: min(540px, 100%);
 }
 
 .panel-card.results-card {
@@ -425,13 +430,13 @@ label:focus-visible {
 }
 
 .legend-dot.melody {
-  background: var(--cyan);
-  box-shadow: 0 0 8px var(--cyan);
+  background: var(--target-melody);
+  box-shadow: 0 0 8px var(--target-melody);
 }
 
 .legend-dot.drum {
-  background: var(--coral);
-  box-shadow: 0 0 8px var(--coral);
+  background: var(--target-drum);
+  box-shadow: 0 0 8px var(--target-drum);
 }
 
 .legend-dot.crit {
@@ -793,6 +798,12 @@ input[type='range'] {
   color: #ff6b94;
 }
 
+.hud-mode-badge.practice {
+  background: rgba(34, 211, 166, 0.14);
+  border-color: rgba(34, 211, 166, 0.45);
+  color: #5eead4;
+}
+
 .hud-combo {
   font-size: 17px;
   font-weight: 800;
@@ -1082,6 +1093,312 @@ input[type='range'] {
   color: var(--text-muted);
 }
 
+/* Random Practice Parameter Panel (Pause & Results) */
+.practice-panel {
+  background: var(--surface-strong);
+  border: 1px solid rgba(0, 229, 255, 0.24);
+  border-radius: var(--radius-md);
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+#results-practice-panel {
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.practice-panel-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.practice-panel-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+}
+
+.practice-panel-desc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.practice-control-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.practice-control-split {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 10px;
+}
+
+.practice-control-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-soft);
+  min-width: 30px;
+  flex-shrink: 0;
+}
+
+.pill-group {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+
+.pill-btn {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  white-space: nowrap;
+}
+
+.pill-btn:hover {
+  border-color: rgba(0, 229, 255, 0.5);
+  color: var(--text-main);
+}
+
+.pill-btn.active {
+  border-color: var(--cyan);
+  background: rgba(0, 229, 255, 0.16);
+  color: #e6fbff;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.18);
+}
+
+.btn-secondary.btn-accent-outline {
+  border-color: var(--cyan);
+  background: rgba(0, 229, 255, 0.16);
+  color: #8cf3ff;
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.22);
+}
+
+/* Arena Theme Badge, Lobby Reroll Strip & HUD Toast */
+.theme-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 10px var(--theme-glow);
+}
+
+.title-theme-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(8, 16, 36, 0.72);
+  border: 1px solid rgba(148, 210, 255, 0.26);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  color: #dce9ff;
+}
+
+.title-theme-kicker {
+  color: var(--theme-accent);
+  font-weight: 700;
+}
+
+.title-theme-name {
+  font-weight: 600;
+  color: #f1f5ff;
+}
+
+.theme-bar {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.theme-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.theme-bar-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.theme-bar-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.theme-bar-auto {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--theme-accent);
+  background: rgba(15, 28, 56, 0.85);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.btn-theme-reroll {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: rgba(15, 28, 56, 0.86);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.btn-theme-reroll:hover {
+  border-color: var(--theme-accent);
+  background: rgba(24, 44, 82, 0.92);
+  box-shadow: 0 0 14px var(--theme-glow);
+  transform: translateY(-1px);
+}
+
+.btn-theme-reroll:active {
+  transform: translateY(0);
+}
+
+.hud-theme-text {
+  color: var(--theme-accent);
+  font-weight: 700;
+}
+
+.hud-theme-toast {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translate(-50%, -6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(8, 15, 32, 0.78);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(10px);
+  color: #f1f5ff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.hud-theme-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Light-arena readability & subtle theme harmony */
+:root[data-arena-tone='light'] .crosshair::before,
+:root[data-arena-tone='light'] .crosshair::after {
+  background: rgba(15, 23, 42, 0.94);
+  box-shadow: 0 0 3px rgba(255, 255, 255, 0.95), 0 0 8px rgba(255, 255, 255, 0.7);
+}
+
+:root[data-arena-tone='light'] .crosshair-dot {
+  background: #004ec4;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.95);
+}
+
+:root[data-arena-tone='light'] .title-scrim {
+  background:
+    linear-gradient(
+      98deg,
+      rgba(10, 18, 36, 0.88) 0%,
+      rgba(12, 22, 44, 0.68) 44%,
+      rgba(15, 28, 52, 0.14) 74%,
+      rgba(15, 28, 52, 0.0) 100%
+    );
+}
+
+:root[data-arena-tone='light'] .hud-top-center,
+:root[data-arena-tone='light'] .hud-top-right,
+:root[data-arena-tone='light'] .hud-bottom-left,
+:root[data-arena-tone='light'] .hud-theme-toast {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+:root[data-arena-tone='light'] .title-footer-hint {
+  color: #e2ecf9;
+  text-shadow: 0 1px 6px rgba(6, 12, 26, 0.72);
+}
+
+:root[data-arena-tone='light'] .hit-callout.miss {
+  color: #475569;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.92);
+}
+
+:root[data-arena-tone='light'] .hit-callout.great {
+  color: #0284c7;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.95);
+}
+
+:root[data-arena-tone='light'] .hit-callout.good,
+:root[data-arena-tone='light'] .hit-callout.hit {
+  color: #059669;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.95);
+}
+
+:root[data-arena-tone='light'] .hit-callout.perfect {
+  color: #e11d48;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.95);
+}
+
+:root[data-arena-tone='light'] .hit-callout.crit_perfect,
+:root[data-arena-tone='light'] .hit-callout.early_shield {
+  color: #b45309;
+  text-shadow: 0 0 10px rgba(255, 243, 176, 0.95), 0 1px 4px rgba(255, 255, 255, 0.95);
+}
+
+.title-accent-line {
+  background: linear-gradient(90deg, var(--theme-accent), var(--violet), var(--theme-accent-2));
+  box-shadow: 0 0 14px var(--theme-glow);
+}
+
+.hud-progress-fill {
+  background: linear-gradient(90deg, var(--theme-accent), var(--violet), var(--theme-accent-2));
+  box-shadow: 0 0 10px var(--theme-glow);
+}
+
 @media (max-width: 760px) {
   .title-screen {
     padding: 24px;
@@ -1094,6 +1411,9 @@ input[type='range'] {
   }
   .results-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .practice-control-split {
+    grid-template-columns: 1fr;
   }
 }
 

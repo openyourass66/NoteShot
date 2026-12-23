@@ -2,6 +2,15 @@ import './style.css';
 import { analyzeAudioBuffer } from './audio/analyzer';
 import { BUILTIN_TRACKS, generateBuiltinTrack } from './audio/builtinTracks';
 import { parseNoteFlowArchive, parseNoteFlowJson } from './audio/noteflowImport';
+import {
+  DEFAULT_PRACTICE_CONFIG,
+  PRACTICE_BPMS,
+  PRACTICE_DURATIONS,
+  PRACTICE_PRESETS,
+  generateRandomPracticeTrack,
+  getPracticePresetMeta,
+} from './audio/randomPractice';
+import type { ArenaThemeCombo } from './game/arenaThemes';
 import { GameEngine } from './game/engine';
 import { generateLevel } from './level/generator';
 import type {
@@ -11,12 +20,17 @@ import type {
   JudgmentKind,
   LoadedSongBundle,
   NoteFlowImportResult,
+  PracticeBpm,
+  PracticeDurationSec,
+  PracticePresetId,
+  RandomPracticeConfig,
   ResultsSummary,
   TargetSource,
   TimingCategory,
 } from './types';
 
 const SETTINGS_STORAGE_KEY = 'noteshot_settings_v1';
+const PRACTICE_STORAGE_KEY = 'noteshot_practice_v1';
 
 const DEFAULT_SETTINGS: GameSettings = {
   sensitivity: 1.0,
@@ -24,6 +38,39 @@ const DEFAULT_SETTINGS: GameSettings = {
   sfxVolume: 0.9,
   audioOffsetMs: 0,
 };
+
+function loadPracticeConfig(): RandomPracticeConfig {
+  try {
+    const raw = localStorage.getItem(PRACTICE_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PRACTICE_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<RandomPracticeConfig>;
+    const preset = PRACTICE_PRESETS.some((p) => p.id === parsed.preset)
+      ? (parsed.preset as PracticePresetId)
+      : DEFAULT_PRACTICE_CONFIG.preset;
+    const bpm = PRACTICE_BPMS.includes(parsed.bpm as PracticeBpm)
+      ? (parsed.bpm as PracticeBpm)
+      : DEFAULT_PRACTICE_CONFIG.bpm;
+    const durationSec = PRACTICE_DURATIONS.includes(parsed.durationSec as PracticeDurationSec)
+      ? (parsed.durationSec as PracticeDurationSec)
+      : DEFAULT_PRACTICE_CONFIG.durationSec;
+    return { preset, bpm, durationSec };
+  } catch {
+    return { ...DEFAULT_PRACTICE_CONFIG };
+  }
+}
+
+function savePracticeConfig(config: RandomPracticeConfig): void {
+  try {
+    localStorage.setItem(PRACTICE_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function practiceConfigEquals(a?: RandomPracticeConfig, b?: RandomPracticeConfig): boolean {
+  if (!a || !b) return false;
+  return a.preset === b.preset && a.bpm === b.bpm && a.durationSec === b.durationSec;
+}
 
 function loadSettings(): GameSettings {
   try {
@@ -67,7 +114,45 @@ const SOURCE_LABELS: Record<LoadedSongBundle['sourceMode'], string> = {
   builtin: '内置测试曲',
   auto: '前端自动分析',
   noteflow_hybrid: 'NoteFlow 混合谱面',
+  random_practice: '随机节奏练枪',
 };
+
+function renderPracticeControlsHtml(prefix: 'pause' | 'results'): string {
+  return `
+    <div id="${prefix}-practice-panel" class="practice-panel hidden">
+      <div class="practice-panel-header">
+        <span class="practice-panel-title">随机练枪参数</span>
+        <span id="${prefix}-practice-desc" class="practice-panel-desc"></span>
+      </div>
+      <div class="practice-control-row">
+        <span class="practice-control-label">模式</span>
+        <div class="pill-group" data-practice-group="${prefix}-preset">
+          ${PRACTICE_PRESETS.map(
+            (item) => `<button type="button" class="pill-btn" data-preset="${item.id}">${item.label}</button>`,
+          ).join('')}
+        </div>
+      </div>
+      <div class="practice-control-split">
+        <div class="practice-control-row">
+          <span class="practice-control-label">节拍</span>
+          <div class="pill-group" data-practice-group="${prefix}-bpm">
+            ${PRACTICE_BPMS.map(
+              (bpm) => `<button type="button" class="pill-btn" data-bpm="${bpm}">${bpm} BPM</button>`,
+            ).join('')}
+          </div>
+        </div>
+        <div class="practice-control-row">
+          <span class="practice-control-label">时长</span>
+          <div class="pill-group" data-practice-group="${prefix}-duration">
+            ${PRACTICE_DURATIONS.map(
+              (sec) => `<button type="button" class="pill-btn" data-duration="${sec}">${sec}s</button>`,
+            ).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 function renderAppShell(): HTMLElement {
   const root = document.getElementById('app');
@@ -90,9 +175,14 @@ function renderAppShell(): HTMLElement {
       </div>
 
       <div class="hud-top-right">Esc 暂停</div>
+      <div id="hud-theme-toast" class="hud-theme-toast" aria-live="polite">
+        <span id="hud-theme-toast-swatch" class="theme-swatch"></span>
+        <span id="hud-theme-toast-text"></span>
+      </div>
 
       <div class="hud-bottom-left">
         <span id="hud-track-name">—</span>
+        <span id="hud-theme-text" class="hud-theme-text">—</span>
         <span id="hud-offset-text">偏移 0ms</span>
         <span id="hud-sens-text">灵敏度 1.00</span>
       </div>
@@ -172,7 +262,7 @@ function renderAppShell(): HTMLElement {
               <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <button id="title-quickplay-btn" type="button" class="btn-hero-secondary">
+          <button id="title-quickplay-btn" type="button" class="btn-hero-secondary" title="无需导入，直接进入随机节奏练枪靶场">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
               <path d="M7 5.5v13l11-6.5-11-6.5z" />
             </svg>
@@ -183,9 +273,15 @@ function renderAppShell(): HTMLElement {
         <div class="title-footer-hint">
           <span class="keycap">Enter</span> 进入大厅
           <span class="hint-sep" aria-hidden="true">·</span>
-          <span>左键点射</span>
+          <span>快速开打直进随机节奏练枪</span>
           <span class="hint-sep" aria-hidden="true">·</span>
           <span>支持 .noteflow / MP3 / WAV</span>
+        </div>
+
+        <div class="title-theme-badge" title="每次进入靶场将随机组合不同场景架构、配色与氛围">
+          <span id="title-theme-swatch" class="theme-swatch"></span>
+          <span class="title-theme-kicker">当前靶场</span>
+          <span id="title-theme-name" class="title-theme-name">—</span>
         </div>
       </div>
     </div>
@@ -294,6 +390,21 @@ function renderAppShell(): HTMLElement {
           </div>
         </div>
 
+        <div class="theme-bar">
+          <div class="theme-bar-info">
+            <span id="menu-theme-swatch" class="theme-swatch"></span>
+            <span class="theme-bar-kicker">靶场主题</span>
+            <span id="menu-theme-name" class="theme-bar-name">—</span>
+            <span class="theme-bar-auto">开局自动随机</span>
+          </div>
+          <button id="menu-reroll-theme-btn" type="button" class="btn-theme-reroll">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>换一套</span>
+          </button>
+        </div>
+
         <div id="menu-status" class="status-banner hidden">
           <span id="menu-status-text"></span>
           <div id="menu-progress-wrap" class="progress-track-inline hidden">
@@ -312,7 +423,9 @@ function renderAppShell(): HTMLElement {
     <div id="pause-overlay" class="overlay-layer hidden">
       <div class="panel-card compact">
         <div class="modal-title">已暂停</div>
-        <div class="modal-sub">可即时微调灵敏度、音量与音频偏移，点击「继续」重新锁定鼠标</div>
+        <div id="pause-subtitle" class="modal-sub">可即时微调灵敏度、音量与音频偏移，点击「继续」重新锁定鼠标</div>
+
+        ${renderPracticeControlsHtml('pause')}
 
         <div class="slider-group">
           <div class="slider-item">
@@ -403,6 +516,8 @@ function renderAppShell(): HTMLElement {
           </div>
         </div>
 
+        ${renderPracticeControlsHtml('results')}
+
         <div class="modal-actions">
           <button id="results-menu-btn" type="button" class="btn-secondary">换一首歌</button>
           <button id="results-retry-btn" type="button" class="btn-primary">再打一次</button>
@@ -418,6 +533,7 @@ function bootstrap(): void {
   renderAppShell();
 
   const settings = loadSettings();
+  const practiceConfig = loadPracticeConfig();
   let screen: AppScreen = 'title';
   let selectedBuiltinId: string = BUILTIN_TRACKS[0].id;
   let uploadedAudioFile: File | null = null;
@@ -437,17 +553,26 @@ function bootstrap(): void {
     hudModeBadge: document.getElementById('hud-mode-badge') as HTMLElement,
     hudCombo: document.getElementById('hud-combo') as HTMLElement,
     hudTrackName: document.getElementById('hud-track-name') as HTMLElement,
+    hudThemeText: document.getElementById('hud-theme-text') as HTMLElement,
+    hudThemeToast: document.getElementById('hud-theme-toast') as HTMLElement,
+    hudThemeToastSwatch: document.getElementById('hud-theme-toast-swatch') as HTMLElement,
+    hudThemeToastText: document.getElementById('hud-theme-toast-text') as HTMLElement,
     hudOffsetText: document.getElementById('hud-offset-text') as HTMLElement,
     hudSensText: document.getElementById('hud-sens-text') as HTMLElement,
     crosshair: document.getElementById('crosshair') as HTMLElement,
     hitCallout: document.getElementById('hit-callout') as HTMLElement,
 
     titleOverlay: document.getElementById('title-overlay') as HTMLElement,
+    titleThemeSwatch: document.getElementById('title-theme-swatch') as HTMLElement,
+    titleThemeName: document.getElementById('title-theme-name') as HTMLElement,
     titleEnterBtn: document.getElementById('title-enter-btn') as HTMLButtonElement,
     titleQuickplayBtn: document.getElementById('title-quickplay-btn') as HTMLButtonElement,
     menuBackTitleBtn: document.getElementById('menu-back-title-btn') as HTMLButtonElement,
 
     menuOverlay: document.getElementById('menu-overlay') as HTMLElement,
+    menuThemeSwatch: document.getElementById('menu-theme-swatch') as HTMLElement,
+    menuThemeName: document.getElementById('menu-theme-name') as HTMLElement,
+    menuRerollThemeBtn: document.getElementById('menu-reroll-theme-btn') as HTMLButtonElement,
     pauseOverlay: document.getElementById('pause-overlay') as HTMLElement,
     resultsOverlay: document.getElementById('results-overlay') as HTMLElement,
 
@@ -468,10 +593,15 @@ function bootstrap(): void {
     menuProgressFill: document.getElementById('menu-progress-fill') as HTMLElement,
     startGameBtn: document.getElementById('start-game-btn') as HTMLButtonElement,
 
+    pauseSubtitle: document.getElementById('pause-subtitle') as HTMLElement,
+    pausePracticePanel: document.getElementById('pause-practice-panel') as HTMLElement,
+    pausePracticeDesc: document.getElementById('pause-practice-desc') as HTMLElement,
     pauseResumeBtn: document.getElementById('pause-resume-btn') as HTMLButtonElement,
     pauseRestartBtn: document.getElementById('pause-restart-btn') as HTMLButtonElement,
     pauseMenuBtn: document.getElementById('pause-menu-btn') as HTMLButtonElement,
 
+    resultsPracticePanel: document.getElementById('results-practice-panel') as HTMLElement,
+    resultsPracticeDesc: document.getElementById('results-practice-desc') as HTMLElement,
     resultsTitle: document.getElementById('results-title') as HTMLElement,
     resultsSubtitle: document.getElementById('results-subtitle') as HTMLElement,
     resScore: document.getElementById('res-score') as HTMLElement,
@@ -492,6 +622,58 @@ function bootstrap(): void {
 
   let calloutTimer: number | null = null;
   let pulseTimer: number | null = null;
+  let themeToastTimer: number | null = null;
+  let themeManuallyRolled = false;
+
+  function toHexCss(color: number): string {
+    return `#${color.toString(16).padStart(6, '0')}`;
+  }
+
+  function applyThemeUI(theme: ArenaThemeCombo): void {
+    const rootStyle = document.documentElement.style;
+    const { ui, targets, isLight } = theme.palette;
+    rootStyle.setProperty('--theme-accent', ui.accentPrimary);
+    rootStyle.setProperty('--theme-accent-2', ui.accentSecondary);
+    rootStyle.setProperty('--theme-glow', ui.accentGlow);
+    rootStyle.setProperty('--bg-canvas', ui.bgCanvas);
+    rootStyle.setProperty('--target-melody', toHexCss(targets.melody));
+    rootStyle.setProperty('--target-drum', toHexCss(targets.drum));
+    document.documentElement.dataset.arenaTone = isLight ? 'light' : 'dark';
+
+    const swatchBg = `linear-gradient(135deg, ${ui.swatch[0]} 0%, ${ui.swatch[1]} 55%, ${ui.swatch[2]} 100%)`;
+    el.titleThemeSwatch.style.background = swatchBg;
+    el.menuThemeSwatch.style.background = swatchBg;
+    el.hudThemeToastSwatch.style.background = swatchBg;
+
+    el.titleThemeName.textContent = theme.label;
+    el.menuThemeName.textContent = theme.label;
+    el.hudThemeText.textContent = theme.shortLabel;
+  }
+
+  function showThemeToast(theme: ArenaThemeCombo): void {
+    el.hudThemeToastText.textContent = `靶场 · ${theme.label}`;
+    el.hudThemeToast.classList.add('visible');
+    if (themeToastTimer !== null) window.clearTimeout(themeToastTimer);
+    themeToastTimer = window.setTimeout(() => {
+      el.hudThemeToast.classList.remove('visible');
+    }, 2300);
+  }
+
+  function prepareMatchTheme(eng: GameEngine, allowReroll: boolean): ArenaThemeCombo {
+    let active = eng.getTheme();
+    if (allowReroll) {
+      if (themeManuallyRolled) {
+        themeManuallyRolled = false;
+      } else {
+        active = eng.randomizeTheme(true);
+      }
+      applyThemeUI(active);
+      showThemeToast(active);
+    } else {
+      applyThemeUI(active);
+    }
+    return active;
+  }
 
   function ensureAudioAndEngine(): { ctx: AudioContext; eng: GameEngine } {
     if (!audioCtx) {
@@ -504,12 +686,66 @@ function bootstrap(): void {
         onPointerLockChange: handlePointerLockChange,
         onSongComplete: handleSongComplete,
       });
+      applyThemeUI(engine.getTheme());
     }
     return { ctx: audioCtx, eng: engine };
   }
 
   // Initialize preview 3D stage immediately (AudioContext starts suspended until user gesture, which is safe)
   ensureAudioAndEngine();
+
+  function syncPracticeUI(): void {
+    const isPractice = currentBundle?.sourceMode === 'random_practice';
+    const meta = getPracticePresetMeta(practiceConfig.preset);
+
+    el.pausePracticePanel.classList.toggle('hidden', !isPractice);
+    el.resultsPracticePanel.classList.toggle('hidden', !isPractice);
+    el.pausePracticeDesc.textContent = meta.description;
+    el.resultsPracticeDesc.textContent = meta.description;
+
+    el.pauseSubtitle.textContent = isPractice
+      ? '可切换练枪预设、BPM 与时长，或即时微调灵敏度与音频偏移'
+      : '可即时微调灵敏度、音量与音频偏移，点击「继续」重新锁定鼠标';
+
+    const configChanged = isPractice && !practiceConfigEquals(practiceConfig, currentBundle?.practiceConfig);
+    el.pauseRestartBtn.textContent = configChanged ? '应用并重开' : '重新开始';
+    el.pauseRestartBtn.classList.toggle('btn-accent-outline', configChanged);
+    el.pauseMenuBtn.textContent = isPractice ? '返回主页' : '返回主菜单';
+    el.resultsMenuBtn.textContent = isPractice ? '返回主页' : '换一首歌';
+    el.resultsRetryBtn.textContent = isPractice ? '再来一局' : '再打一次';
+
+    for (const prefix of ['pause', 'results'] as const) {
+      document
+        .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-preset"] .pill-btn`)
+        .forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === practiceConfig.preset));
+      document
+        .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-bpm"] .pill-btn`)
+        .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.bpm) === practiceConfig.bpm));
+      document
+        .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-duration"] .pill-btn`)
+        .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.duration) === practiceConfig.durationSec));
+    }
+
+    savePracticeConfig(practiceConfig);
+  }
+
+  for (const prefix of ['pause', 'results'] as const) {
+    const panel = prefix === 'pause' ? el.pausePracticePanel : el.resultsPracticePanel;
+    panel.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.pill-btn');
+      if (!btn) return;
+      if (btn.dataset.preset) {
+        practiceConfig.preset = btn.dataset.preset as PracticePresetId;
+      } else if (btn.dataset.bpm) {
+        practiceConfig.bpm = Number(btn.dataset.bpm) as PracticeBpm;
+      } else if (btn.dataset.duration) {
+        practiceConfig.durationSec = Number(btn.dataset.duration) as PracticeDurationSec;
+      }
+      syncPracticeUI();
+    });
+  }
+
+  syncPracticeUI();
 
   function setScreen(next: AppScreen): void {
     screen = next;
@@ -518,6 +754,10 @@ function bootstrap(): void {
     el.pauseOverlay.classList.toggle('hidden', next !== 'paused');
     el.resultsOverlay.classList.toggle('hidden', next !== 'results');
     el.hudLayer.classList.toggle('hidden', next !== 'playing');
+
+    if (next === 'paused' || next === 'results') {
+      syncPracticeUI();
+    }
 
     if (next === 'playing' && currentBundle) {
       document.title = `▶ ${currentBundle.title} · NoteShot`;
@@ -754,8 +994,16 @@ function bootstrap(): void {
     el.hudCombo.textContent = `${hud.combo}x`;
     el.hudCombo.className = `hud-combo tier-${hud.comboTier}`;
 
-    el.hudModeBadge.className = `hud-mode-badge ${hud.activeSource}`;
-    el.hudModeBadge.textContent = SOURCE_BADGE_LABELS[hud.activeSource];
+    if (currentBundle?.sourceMode === 'random_practice' && currentBundle.practiceConfig) {
+      const meta = getPracticePresetMeta(currentBundle.practiceConfig.preset);
+      const remainingSec = Math.max(0, Math.ceil(hud.duration - hud.songTime));
+      el.hudModeBadge.className = 'hud-mode-badge practice';
+      el.hudModeBadge.textContent = `${meta.shortLabel} · ${currentBundle.practiceConfig.bpm} BPM`;
+      el.hudTrackName.textContent = `随机练枪 · 剩余 ${remainingSec}s`;
+    } else {
+      el.hudModeBadge.className = `hud-mode-badge ${hud.activeSource}`;
+      el.hudModeBadge.textContent = SOURCE_BADGE_LABELS[hud.activeSource];
+    }
   }
 
   function handleHitFeedback(info: {
@@ -896,6 +1144,42 @@ function bootstrap(): void {
     return generateBuiltinTrack(selectedBuiltinId, ctx);
   }
 
+  async function launchRandomPractice(rerollTheme = true): Promise<void> {
+    if (isBusy) return;
+    isBusy = true;
+    el.startGameBtn.disabled = true;
+    el.titleQuickplayBtn.disabled = true;
+    el.pauseRestartBtn.disabled = true;
+    el.resultsRetryBtn.disabled = true;
+
+    try {
+      const { ctx, eng } = ensureAudioAndEngine();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      const bundle = await generateRandomPracticeTrack({ ...practiceConfig }, ctx);
+      currentBundle = bundle;
+      el.hudTrackName.textContent = `随机练枪 · 剩余 ${practiceConfig.durationSec}s`;
+      prepareMatchTheme(eng, rerollTheme);
+      eng.loadSong(bundle);
+      showStatus('hidden');
+      syncPracticeUI();
+      setScreen('playing');
+      eng.start();
+      eng.requestLock();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '随机练枪关卡生成失败，请重试。';
+      setScreen('menu');
+      showStatus('error', message);
+    } finally {
+      isBusy = false;
+      el.startGameBtn.disabled = false;
+      el.titleQuickplayBtn.disabled = false;
+      el.pauseRestartBtn.disabled = false;
+      el.resultsRetryBtn.disabled = false;
+    }
+  }
+
   async function launchSelectedSong(): Promise<void> {
     if (isBusy) return;
     isBusy = true;
@@ -910,8 +1194,10 @@ function bootstrap(): void {
       const bundle = await prepareSelectedSong(ctx);
       currentBundle = bundle;
       el.hudTrackName.textContent = bundle.title;
+      prepareMatchTheme(eng, true);
       eng.loadSong(bundle);
       showStatus('hidden');
+      syncPracticeUI();
       setScreen('playing');
       eng.start();
       eng.requestLock();
@@ -931,11 +1217,18 @@ function bootstrap(): void {
   });
 
   el.titleQuickplayBtn.addEventListener('click', () => {
-    void launchSelectedSong();
+    void launchRandomPractice(true);
   });
 
   el.menuBackTitleBtn.addEventListener('click', () => {
     setScreen('title');
+  });
+
+  el.menuRerollThemeBtn.addEventListener('click', () => {
+    const { eng } = ensureAudioAndEngine();
+    const next = eng.randomizeTheme(true);
+    themeManuallyRolled = true;
+    applyThemeUI(next);
   });
 
   el.startGameBtn.addEventListener('click', () => {
@@ -949,6 +1242,9 @@ function bootstrap(): void {
         event.preventDefault();
         setScreen('menu');
       }
+    } else if (event.key === 'Escape' && screen === 'playing') {
+      engine?.pause();
+      setScreen('paused');
     } else if (event.key === 'Escape' && screen === 'menu') {
       setScreen('title');
     }
@@ -963,6 +1259,10 @@ function bootstrap(): void {
   });
 
   el.pauseRestartBtn.addEventListener('click', async () => {
+    if (currentBundle?.sourceMode === 'random_practice') {
+      await launchRandomPractice(false);
+      return;
+    }
     const { ctx, eng } = ensureAudioAndEngine();
     if (ctx.state === 'suspended') await ctx.resume();
     setScreen('playing');
@@ -971,17 +1271,23 @@ function bootstrap(): void {
   });
 
   el.pauseMenuBtn.addEventListener('click', () => {
+    const returnToTitle = currentBundle?.sourceMode === 'random_practice';
     engine?.stop();
-    setScreen('menu');
+    setScreen(returnToTitle ? 'title' : 'menu');
   });
 
   el.resultsRetryBtn.addEventListener('click', async () => {
+    if (currentBundle?.sourceMode === 'random_practice') {
+      await launchRandomPractice(true);
+      return;
+    }
     if (!currentBundle) {
       setScreen('menu');
       return;
     }
     const { ctx, eng } = ensureAudioAndEngine();
     if (ctx.state === 'suspended') await ctx.resume();
+    prepareMatchTheme(eng, true);
     eng.loadSong(currentBundle);
     setScreen('playing');
     eng.start();
@@ -989,8 +1295,9 @@ function bootstrap(): void {
   });
 
   el.resultsMenuBtn.addEventListener('click', () => {
+    const returnToTitle = currentBundle?.sourceMode === 'random_practice';
     engine?.stop();
-    setScreen('menu');
+    setScreen(returnToTitle ? 'title' : 'menu');
   });
 
   window.addEventListener('resize', () => {

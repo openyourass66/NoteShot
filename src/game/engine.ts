@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type {
   GameScreen, GameSettings, HudSnapshot, JudgmentKind, LevelTarget, LoadedSongBundle, ResultsSummary, TimingCategory,
 } from '../types';
+import { ARENA_RADIUS, ARENA_WALL_RADIUS, arcPosition, buildArena, type ArenaHandle } from './arenaBuilder';
+import { pickRandomThemeCombo, type ArenaThemeCombo } from './arenaThemes';
 import { BULLSEYE_RATIO, GOOD_WINDOW_S, ScoringEngine } from './scoring';
 import { SoundEngine } from './soundEngine';
 import { FirstPersonViewmodel } from './viewmodel';
@@ -19,16 +21,11 @@ export interface GameEngineCallbacks {
   onSongComplete: (results: ResultsSummary) => void;
 }
 
-const RADIUS = 14;
-const WALL_RADIUS = RADIUS + 0.45;
-const WALL_ANGLE = 0.97;
-const TARGET_COLORS = { melody: 0x00e5ff, drum: 0xff3d71 } as const;
+const RADIUS = ARENA_RADIUS;
+const WALL_RADIUS = ARENA_WALL_RADIUS;
 const LONG_NOTE_S = 0.38;
 const TRACER_LIFETIME_S = 0.065;
 const SHIELD_FLASH_S = 0.19;
-const STAGE_COOL = [new THREE.Color(0x1cc5ff), new THREE.Color(0x9e61ff)];
-const STAGE_WARM = [new THREE.Color(0xff5278), new THREE.Color(0xffb24c)];
-const PILLAR_OPACITIES = [1, 0.32, 0.11];
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const { clamp, lerp } = THREE.MathUtils;
 
@@ -77,11 +74,6 @@ interface TargetGuide {
   pulse: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
 }
 
-function arcPosition(yaw: number, pitch: number, radius: number, out = new THREE.Vector3()): THREE.Vector3 {
-  const horizontal = radius * Math.cos(pitch);
-  return out.set(horizontal * Math.sin(yaw), radius * Math.sin(pitch), -horizontal * Math.cos(yaw));
-}
-
 function moveOnWall(object: THREE.Object3D, position: THREE.Vector3): void {
   object.position.copy(position);
   object.quaternion.setFromUnitVectors(FORWARD, position.clone().normalize().negate());
@@ -98,105 +90,26 @@ function clearObject(object: THREE.Object3D): void {
   });
 }
 
-function makeRing(inner: number, outer: number, color: number, opacity: number): TargetRing {
+function makeRing(
+  inner: number,
+  outer: number,
+  color: number,
+  opacity: number,
+  blending: THREE.Blending = THREE.AdditiveBlending,
+): TargetRing {
   return new THREE.Mesh(new THREE.RingGeometry(inner, outer, 64), new THREE.MeshBasicMaterial({
     color, opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, toneMapped: false,
+    blending, toneMapped: false,
   }));
-}
-
-function makeArena(scene: THREE.Scene): {
-  rings: THREE.Group;
-  pillars: THREE.Group;
-  motes: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
-} {
-  const sky = 0x060b18;
-  scene.background = new THREE.Color(sky);
-  scene.fog = new THREE.Fog(sky, 14.5, 33);
-  scene.add(new THREE.HemisphereLight(0xadcbff, 0x272447, 1.15));
-  const key = new THREE.DirectionalLight(0xfcf4ff, 1.9);
-  key.position.set(-5, 10, 4);
-  scene.add(key);
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshBasicMaterial({
-    color: 0x070e20,
-  }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -4.2;
-  scene.add(floor);
-  const grid = new THREE.GridHelper(70, 56, 0x00e5ff, 0x2454a3);
-  grid.material.transparent = true;
-  grid.material.opacity = 0.44;
-  grid.material.blending = THREE.AdditiveBlending;
-  grid.material.depthWrite = false;
-  grid.position.y = -4.195;
-  scene.add(grid);
-
-  const wall = new THREE.Mesh(
-    new THREE.CylinderGeometry(WALL_RADIUS, WALL_RADIUS, 10, 112, 1, true, Math.PI - WALL_ANGLE, WALL_ANGLE * 2),
-    new THREE.MeshBasicMaterial({ color: 0x0c152a, side: THREE.BackSide }),
-  );
-  wall.position.y = 0.8;
-  scene.add(wall);
-
-  const guides: number[] = [];
-  for (let row = 0; row <= 11; row++) {
-    const pitch = -0.20 + row * 0.04;
-    for (let i = 0; i < 72; i++) {
-      const start = arcPosition(lerp(-WALL_ANGLE, WALL_ANGLE, i / 72), pitch, RADIUS + 0.28);
-      const end = arcPosition(lerp(-WALL_ANGLE, WALL_ANGLE, (i + 1) / 72), pitch, RADIUS + 0.28);
-      guides.push(start.x, start.y, start.z, end.x, end.y, end.z);
-    }
-  }
-  const guideGeometry = new THREE.BufferGeometry();
-  guideGeometry.setAttribute('position', new THREE.Float32BufferAttribute(guides, 3));
-  scene.add(new THREE.LineSegments(guideGeometry, new THREE.LineBasicMaterial({
-    color: 0x5176ba, transparent: true, opacity: 0.23, depthWrite: false,
-  })));
-
-  const rings = new THREE.Group();
-  const pillars = new THREE.Group();
-  for (const side of [-1, 1]) {
-    const pillarPosition = arcPosition(side * 0.55, 0, 13.65);
-    for (const width of [0.047, 0.19, 0.38]) {
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(width, width, 7.6, 20),
-        new THREE.MeshBasicMaterial({
-          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-        }));
-      pillar.position.copy(pillarPosition);
-      pillar.position.y = -0.35;
-      pillars.add(pillar);
-    }
-    const frame = new THREE.Group();
-    moveOnWall(frame, arcPosition(side * 0.53, 0.14, 13.5));
-    for (const radius of [0.72, 1.07, 1.46]) {
-      frame.add(new THREE.Mesh(new THREE.RingGeometry(radius - 0.024, radius, 64),
-        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-    }
-    rings.add(frame);
-  }
-  scene.add(rings, pillars);
-
-  const points: number[] = [];
-  for (let i = 0; i < 58; i++) {
-    const p = arcPosition(Math.sin(i * 8.9) * 0.93, Math.cos(i * 4.6) * 0.29, 11.3 + (i % 7) * 0.27);
-    points.push(p.x, p.y, p.z);
-  }
-  const moteGeometry = new THREE.BufferGeometry();
-  moteGeometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  const motes = new THREE.Points(moteGeometry, new THREE.PointsMaterial({
-    color: 0x77c5f2, size: 0.055, opacity: 0.24, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  }));
-  scene.add(motes);
-  return { rings, pillars, motes };
 }
 
 export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.05, 60);
+  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.05, 65);
   private readonly viewmodel = new FirstPersonViewmodel();
-  private readonly arena = makeArena(this.scene);
+  private theme: ArenaThemeCombo;
+  private arena: ArenaHandle;
   private readonly sound: SoundEngine;
   private readonly active = new Map<string, ActiveTarget>();
   private readonly guides = new Map<string, TargetGuide>();
@@ -240,7 +153,10 @@ export class GameEngine {
     this.view = this.document.defaultView ?? window;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.theme = pickRandomThemeCombo();
+    this.arena = buildArena(this.scene, this.theme);
+    this.renderer.toneMappingExposure = this.theme.palette.exposure;
+    this.viewmodel.applyTheme(this.theme.palette.viewmodel);
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     container.appendChild(this.renderer.domElement);
     this.camera.add(this.viewmodel.root);
@@ -255,6 +171,33 @@ export class GameEngine {
     this.view.addEventListener('resize', this.resize);
     this.resize();
     this.frame = this.view.requestAnimationFrame(this.render);
+  }
+
+  getTheme(): ArenaThemeCombo {
+    return this.theme;
+  }
+
+  setTheme(combo: ArenaThemeCombo): ArenaThemeCombo {
+    if (this.disposed) return this.theme;
+    this.arena.dispose();
+    this.theme = combo;
+    this.arena = buildArena(this.scene, combo);
+    this.renderer.toneMappingExposure = combo.palette.exposure;
+    this.viewmodel.applyTheme(combo.palette.viewmodel);
+    return this.theme;
+  }
+
+  randomizeTheme(avoidCurrent = true): ArenaThemeCombo {
+    const next = pickRandomThemeCombo(
+      avoidCurrent
+        ? {
+            avoidKey: this.theme.key,
+            avoidArchitecture: this.theme.architecture.id,
+            avoidPalette: this.theme.palette.id,
+          }
+        : {},
+    );
+    return this.setTheme(next);
   }
 
   loadSong(bundle: LoadedSongBundle): void {
@@ -357,6 +300,7 @@ export class GameEngine {
     this.releaseLock();
     this.sound.dispose();
     this.clearTargets();
+    this.arena.dispose();
     this.bundle = null;
     this.scoring = null;
     this.targets = [];
@@ -445,23 +389,28 @@ export class GameEngine {
       const { active, depth, isBullseye } = hit;
       const { target } = active;
       const { judgment, timing, deltaMs } = scoring.registerHit(target, time, isBullseye);
-      const color = TARGET_COLORS[target.source];
+      const targetPalette = this.theme.palette.targets;
+      const color = targetPalette[target.source];
       const critical = judgment === 'crit_perfect';
       this.viewmodel.triggerShot(color, critical ? 'crit' : target.isAccent ? 'accent' : 'normal');
-      this.traceShot(depth, critical ? 0xfff3b0 : color, critical, critical ? 0.96 : 0.78);
+      this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.96 : 0.78);
       this.burstAt(active.group.position, color, judgment);
       if (target.noteDuration >= LONG_NOTE_S) this.addResonance(active.group.position, target.noteDuration);
-      if (target.source === 'drum') this.sound.playDrumHit(judgment, target.velocity, target.isAccent);
-      else this.sound.playMelodyHit(target.midiPitch, judgment, target.velocity, target.noteDuration, target.isAccent);
+      if (this.bundle?.sourceMode === 'random_practice' || target.source === 'drum') {
+        this.sound.playDrumHit(judgment, target.velocity, target.isAccent);
+      } else {
+        this.sound.playMelodyHit(target.midiPitch, judgment, target.velocity, target.noteDuration, target.isAccent);
+      }
       this.removeTarget(active);
       this.callbacks.onHitFeedback({
         kind: judgment, text: critical ? 'CRIT PERFECT' : judgment.toUpperCase(),
         timing, deltaMs, isBullseye,
       });
     } else if (shield) {
+      const targetPalette = this.theme.palette.targets;
       shield.active.shieldAt = time;
-      this.viewmodel.triggerShot(0xffb703, 'normal');
-      this.traceShot(shield.depth, 0xffd166, false, 0.52);
+      this.viewmodel.triggerShot(targetPalette.shieldFlash, 'normal');
+      this.traceShot(shield.depth, targetPalette.shieldFlash, false, 0.52);
       scoring.registerEarlyShield();
       this.sound.playEarlyShield();
       this.callbacks.onHitFeedback({
@@ -469,9 +418,10 @@ export class GameEngine {
         deltaMs: (time - shield.active.target.beatTime) * 1000,
       });
     } else {
+      const targetPalette = this.theme.palette.targets;
       const horizontal = Math.hypot(this.aim.x, this.aim.z);
-      this.viewmodel.triggerShot(0xc8dcf8, 'miss');
-      this.traceShot(WALL_RADIUS / horizontal, 0xe2efff, false, 0.28);
+      this.viewmodel.triggerShot(targetPalette.missTracer, 'miss');
+      this.traceShot(WALL_RADIUS / horizontal, targetPalette.missTracer, false, 0.28);
       scoring.registerEmptyShot();
       this.sound.playMissMuted();
       this.callbacks.onHitFeedback({ kind: 'miss' });
@@ -514,30 +464,38 @@ export class GameEngine {
     return this.bundle?.level.sections.find(section => songTime >= section.start && songTime < section.end);
   }
 
+  private fxBlending(): THREE.Blending {
+    return this.theme.palette.isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
+  }
+
   private spawn(target: LevelTarget): void {
-    const color = TARGET_COLORS[target.source];
-    const radius = target.isAccent ? 0.52 : 0.46;
+    const targetPalette = this.theme.palette.targets;
+    const isLight = this.theme.palette.isLight;
+    const blending = this.fxBlending();
+    const color = targetPalette[target.source];
+    const radiusScale = target.radiusScale ?? 1;
+    const radius = (target.isAccent ? 0.52 : 0.46) * radiusScale;
     const group = new THREE.Group();
     const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 28, 20), new THREE.MeshStandardMaterial({
-      color, emissive: color, emissiveIntensity: 0.32, roughness: 0.3,
-      transparent: true, opacity: 0.36, depthWrite: false,
+      color, emissive: color, emissiveIntensity: isLight ? 0.22 : 0.32, roughness: isLight ? 0.45 : 0.3,
+      transparent: true, opacity: isLight ? 0.62 : 0.36, depthWrite: false,
     }));
     const core = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.40, 40), new THREE.MeshBasicMaterial({
       color, transparent: true, opacity: 0.48, depthWrite: false, toneMapped: false,
     }));
-    const ring = makeRing(1, 1.055, color, 0.54);
+    const ring = makeRing(1, 1.055, color, isLight ? 0.72 : 0.54, blending);
     ring.position.z = 0.085;
     group.add(ball, ring, core);
     let accent: TargetRing | undefined;
     if (target.isAccent) {
-      const color = target.source === 'drum' ? 0xffc66c : 0xff4d83;
-      accent = makeRing(radius * 1.18, radius * 1.30, color, 0.62);
+      const accentColor = target.source === 'drum' ? targetPalette.accentDrum : targetPalette.accentMelody;
+      accent = makeRing(radius * 1.18, radius * 1.30, accentColor, isLight ? 0.78 : 0.62, blending);
       accent.position.z = 0.1;
       group.add(accent);
     }
     let harmonic: TargetRing | undefined;
     if (target.noteDuration >= LONG_NOTE_S) {
-      harmonic = makeRing(radius * 1.41, radius * 1.45, 0xa8ffff, 0.32);
+      harmonic = makeRing(radius * 1.41, radius * 1.45, targetPalette.harmonic, isLight ? 0.5 : 0.32, blending);
       harmonic.position.z = 0.07;
       group.add(harmonic);
     }
@@ -589,35 +547,39 @@ export class GameEngine {
 
   private updateHead(active: ActiveTarget, time: number): void {
     const { target, ball, ring, core, accent, harmonic, radius } = active;
-    const color = TARGET_COLORS[target.source];
+    const targetPalette = this.theme.palette.targets;
+    const isLight = this.theme.palette.isLight;
+    const color = targetPalette[target.source];
     const armed = time >= target.beatTime - GOOD_WINDOW_S;
     const lead = Math.max(0.001, target.beatTime - target.spawnTime);
     const approach = clamp((target.beatTime - time) / lead, 0, 1);
     const flash = 1 - clamp((time - active.shieldAt) / SHIELD_FLASH_S, 0, 1);
     const ignition = 1 - clamp((time - (target.beatTime - GOOD_WINDOW_S)) / 0.12, 0, 1);
 
-    ball.material.opacity = armed ? 1 : 0.36 + flash * 0.24;
+    ball.material.opacity = armed ? 1 : (isLight ? 0.62 : 0.36) + flash * 0.24;
     ball.material.transparent = !armed;
     ball.material.depthWrite = armed;
-    ball.material.emissive.setHex(flash > 0.55 ? 0xafceff : color);
-    ball.material.emissiveIntensity = (armed ? 0.98 + ignition * 0.45 : 0.32) + flash * 0.72;
+    ball.material.emissive.setHex(flash > 0.55 ? targetPalette.shieldFlash : color);
+    const armedEmissive = isLight ? 0.48 + ignition * 0.22 : 0.98 + ignition * 0.45;
+    const shieldedEmissive = isLight ? 0.22 : 0.32;
+    ball.material.emissiveIntensity = (armed ? armedEmissive : shieldedEmissive) + flash * 0.65;
     ball.position.z = -Math.sin(flash * Math.PI) * 0.22;
 
     core.position.z = ball.position.z + radius + 0.012;
-    core.material.color.setHex(armed || flash > 0.45 ? 0xf6ffff : color);
+    core.material.color.setHex(armed || flash > 0.45 ? targetPalette.coreArmed : color);
     core.material.opacity = armed ? 1 : 0.48 + flash * 0.46;
     core.scale.setScalar(1 + (armed ? ignition * 0.13 : flash * 0.08));
 
-    ring.material.color.setHex(armed || flash > 0 ? 0xeefdff : color);
-    ring.material.opacity = armed ? 0.92 : 0.48 + flash * 0.47;
+    ring.material.color.setHex(armed || flash > 0 ? targetPalette.ringArmed : color);
+    ring.material.opacity = armed ? 0.92 : (isLight ? 0.64 : 0.48) + flash * 0.34;
     ring.scale.setScalar(radius * (1.05 + approach * 1.6 + flash * 0.48));
     if (accent) {
-      accent.material.opacity = (armed ? 0.82 : 0.52) + 0.1 * Math.cos(time * 12);
+      accent.material.opacity = (armed ? 0.85 : 0.55) + 0.1 * Math.cos(time * 12);
       accent.scale.setScalar(1 + (armed ? ignition * 0.14 : flash * 0.16));
     }
     if (harmonic) {
       const shimmer = Math.sin(time * 8);
-      harmonic.material.opacity = (armed ? 0.58 : 0.32) + shimmer * 0.09;
+      harmonic.material.opacity = (armed ? 0.62 : 0.35) + shimmer * 0.09;
       harmonic.scale.setScalar(1 + shimmer * 0.03);
     }
   }
@@ -647,18 +609,20 @@ export class GameEngine {
       if (!next) continue;
       let guide = this.guides.get(target.id);
       if (!guide) {
-        const color = TARGET_COLORS[target.source];
+        const targetPalette = this.theme.palette.targets;
+        const blending = this.fxBlending();
+        const color = targetPalette[target.source];
         const run = target.isRun || next.target.isRun;
         const path = Array.from({ length: 19 }, (_, index) => new THREE.Vector3()
           .lerpVectors(active.group.position, next.group.position, index / 18).normalize().multiplyScalar(RADIUS - 0.08));
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(path), new THREE.LineBasicMaterial({
-          color, opacity: run ? 0.76 : 0.31, transparent: true, depthWrite: false,
-          blending: THREE.AdditiveBlending, toneMapped: false,
+          color, opacity: run ? 0.76 : 0.34, transparent: true, depthWrite: false,
+          blending, toneMapped: false,
         }));
         const pulse = new THREE.Mesh(new THREE.SphereGeometry(run ? 0.084 : 0.05, 10, 8),
           new THREE.MeshBasicMaterial({
-            color: run ? 0xdbffff : color, transparent: true, opacity: run ? 0.98 : 0.64,
-            depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+            color: run ? targetPalette.coreArmed : color, transparent: true, opacity: run ? 0.98 : 0.68,
+            depthWrite: false, blending, toneMapped: false,
           }));
         const group = new THREE.Group();
         group.add(line, pulse);
@@ -695,11 +659,11 @@ export class GameEngine {
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(farRadius, nearRadius, length, 6, 1, true),
       new THREE.MeshBasicMaterial({
-        color: critical ? 0xffffff : color,
+        color: critical ? this.theme.palette.targets.critFlash : color,
         opacity: baseOpacity,
         transparent: true,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: this.fxBlending(),
         toneMapped: false,
       }),
     );
@@ -715,8 +679,9 @@ export class GameEngine {
     const horizontal = new THREE.Vector3(position.x, 0, position.z);
     group.position.copy(position).multiplyScalar((WALL_RADIUS - 0.35) / horizontal.length());
     group.quaternion.setFromUnitVectors(FORWARD, horizontal.normalize().negate());
-    const rings = [0xcfffff, 0x7df4ff, 0x47cfff].map((color, index) => {
-      const ring = makeRing(0.973, 1, color, index === 0 ? 0.66 : 0);
+    const blending = this.fxBlending();
+    const rings = this.theme.palette.targets.ripples.map((color, index) => {
+      const ring = makeRing(0.973, 1, color, index === 0 ? 0.66 : 0, blending);
       ring.position.z = 0.05 + index * 0.015;
       ring.scale.setScalar(0.45);
       group.add(ring);
@@ -737,14 +702,15 @@ export class GameEngine {
     ));
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    const blending = this.fxBlending();
     const points = new THREE.Points(geometry, new THREE.PointsMaterial({
       color, size: perfect ? 0.15 : 0.1, transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending, toneMapped: false,
+      blending, toneMapped: false,
     }));
     points.frustumCulled = false;
     group.add(points);
     const ring = perfect ? new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 56), new THREE.MeshBasicMaterial({
-      color: 0xeefdff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      color: this.theme.palette.targets.ringArmed, transparent: true, depthWrite: false, blending, toneMapped: false,
     })) : undefined;
     if (ring) {
       ring.position.z = 0.16;
@@ -871,27 +837,7 @@ export class GameEngine {
     const beat = beatTime / beatSeconds;
     const pulse = (1 - beat % 1) ** 3 * (Math.floor(beat) % 4 === 0 ? 1 : 0.55);
     const tier = this.scoring?.getComboTier() ?? 0;
-    const intensity = 0.18 + pulse * 0.28 + this.energy * 0.18 + tier * 0.07;
-    this.arena.rings.children.forEach((frame, side) => {
-      frame.scale.setScalar(1 + pulse * (0.1 + tier * 0.025));
-      frame.children.forEach((ring, index) => {
-        if (!(ring instanceof THREE.Mesh)) return;
-        ring.material.color.copy(STAGE_COOL[side]).lerp(STAGE_WARM[side], this.energy);
-        ring.material.opacity = intensity * (1 - index * 0.18);
-      });
-    });
-    this.arena.pillars.children.forEach((pillar, index) => {
-      if (!(pillar instanceof THREE.Mesh)) return;
-      const side = Math.floor(index / 3);
-      const layer = index % 3;
-      pillar.material.color.copy(STAGE_COOL[side]).lerp(STAGE_WARM[side], this.energy);
-      pillar.material.opacity = intensity * PILLAR_OPACITIES[layer];
-      pillar.scale.set(1 + pulse * 0.23, 1, 1 + pulse * 0.23);
-    });
-    this.arena.motes.position.y = Math.sin(seconds * 0.55) * 0.14 + pulse * (0.1 + this.energy * 0.16);
-    this.arena.motes.material.color.copy(STAGE_COOL[0]).lerp(STAGE_WARM[1], this.energy);
-    this.arena.motes.material.opacity = intensity * 0.81;
-    this.arena.motes.material.size = 0.045 + pulse * 0.026 + tier * 0.009;
+    this.arena.update({ dt, seconds, pulse, energy: this.energy, comboTier: tier });
     this.animateEffects(dt, timestamp);
     this.viewmodel.update(dt, seconds, tier, pulse);
     this.shake *= Math.exp(-dt * 24);

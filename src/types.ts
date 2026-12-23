@@ -1,8 +1,26 @@
-export type SourceMode = 'builtin' | 'auto' | 'noteflow_hybrid';
+export type SourceMode = 'builtin' | 'auto' | 'noteflow_hybrid' | 'random_practice';
 export type TargetMode = 'tap';
 export type TargetSource = 'melody' | 'drum';
 export type JudgmentKind = 'crit_perfect' | 'perfect' | 'great' | 'good' | 'early_shield' | 'miss';
 export type EnergyLevel = 'low' | 'mid' | 'high';
+
+export type PracticePresetId = 'flick' | 'precision' | 'speed';
+export type PracticeBpm = 100 | 120 | 140;
+export type PracticeDurationSec = 30 | 60 | 90;
+
+export interface RandomPracticeConfig {
+  preset: PracticePresetId;
+  bpm: PracticeBpm;
+  durationSec: PracticeDurationSec;
+}
+
+export interface PracticePresetMeta {
+  id: PracticePresetId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  radiusScale: number;
+}
 
 export interface Section {
   start: number;
@@ -24,6 +42,7 @@ export interface LevelTarget {
   pitch: number;
   midiPitch: number;
   velocity: number; // normalized 0..1
+  radiusScale?: number; // optional multiplier for practice target sizing (default 1.0)
   nextTargetId?: string;
 }
 
@@ -145,4 +164,5 @@ export interface LoadedSongBundle {
   sourceMode: SourceMode;
   audioBuffer: AudioBuffer;
   level: LevelData;
+  practiceConfig?: RandomPracticeConfig;
 }
