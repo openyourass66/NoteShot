@@ -1,0 +1,389 @@
+import type { AudioAnalysisData } from '../audio/analyzer';
+import type {
+  LevelData,
+  LevelTarget,
+  NoteFlowImportResult,
+  NoteFlowNote,
+  Section,
+  SourceMode,
+  TargetSource,
+} from '../types';
+
+const MAX_ANGULAR_SPEED = 2.2;
+const MIN_TARGET_INTERVAL = 0.11;
+const EPSILON = 1e-9;
+
+type Aim = Pick<LevelTarget, 'yaw' | 'pitch'>;
+type Onset = AudioAnalysisData['drumOnsets'][number];
+type Contour = AudioAnalysisData['melodyContour'];
+
+interface LevelParams {
+  title: string;
+  sourceMode: SourceMode;
+  analysis: AudioAnalysisData;
+  noteflow?: NoteFlowImportResult;
+}
+
+interface Cue {
+  time: number;
+  midi: number;
+  velocity: number;
+  noteDuration: number;
+  source: TargetSource;
+  isAccent: boolean;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function limitAim(aim: Aim, time: number, previous?: LevelTarget): Aim {
+  const yaw = clamp(aim.yaw, -0.50, 0.50);
+  const pitch = clamp(aim.pitch, -0.22, 0.26);
+  if (!previous) return { yaw, pitch };
+
+  const distance = Math.hypot(yaw - previous.yaw, pitch - previous.pitch);
+  const budget = MAX_ANGULAR_SPEED * (time - previous.beatTime);
+  if (distance <= budget) return { yaw, pitch };
+  const ratio = budget / distance;
+  return {
+    yaw: previous.yaw + (yaw - previous.yaw) * ratio,
+    pitch: previous.pitch + (pitch - previous.pitch) * ratio,
+  };
+}
+
+function quantile(sorted: number[], fraction: number): number {
+  const index = fraction * (sorted.length - 1);
+  const lo = Math.floor(index);
+  return sorted[lo] + (sorted[Math.ceil(index)] - sorted[lo]) * (index - lo);
+}
+
+function pitchMapper(pitches: number[]) {
+  pitches.sort((a, b) => a - b);
+  const low = pitches.length ? quantile(pitches, 0.05) : 61;
+  const high = pitches.length ? quantile(pitches, 0.95) : 73;
+  const center = (low + high) / 2;
+  const span = Math.max(12, high - low);
+  return (midi: number) => -0.20 + 0.44 * clamp((midi - center) / span + 0.5, 0, 1);
+}
+
+function noteLength(note: NoteFlowNote): number {
+  return note.end_s - note.start_s;
+}
+
+function inRhythmicRun(interval: number): boolean {
+  return interval >= MIN_TARGET_INTERVAL - EPSILON && interval <= 0.30 + EPSILON;
+}
+
+function cleanNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
+  const sorted = input.filter(note =>
+    Number.isFinite(note.start_s) && Number.isFinite(note.end_s) && Number.isFinite(note.midi) &&
+    note.start_s >= 0 && note.start_s < duration && note.end_s > note.start_s &&
+    note.midi >= 0 && note.midi <= 127 && Number.isFinite(note.velocity))
+    .sort((a, b) => a.start_s - b.start_s);
+  const merged: NoteFlowNote[] = [];
+  for (const note of sorted) {
+    const previous = merged.at(-1);
+    const gap = previous ? note.start_s - previous.end_s : Infinity;
+    if (previous && gap >= -EPSILON && gap < 0.055 &&
+      Math.abs(note.midi - previous.midi) <= 1 && noteLength(previous) < 0.12) {
+      previous.end_s = Math.max(previous.end_s, note.end_s);
+    } else {
+      merged.push({ ...note });
+    }
+  }
+
+  const audible = merged.filter((note, i) => {
+    const length = noteLength(note);
+    if (length >= 0.065 || (length >= 0.045 && note.velocity >= 55)) return true;
+    const before = merged[i - 1];
+    const after = merged[i + 1];
+    return before && after && inRhythmicRun(note.start_s - before.start_s) &&
+      inRhythmicRun(after.start_s - note.start_s);
+  });
+
+  const cleaned: NoteFlowNote[] = [];
+  for (const [index, note] of audible.entries()) {
+    const previous = cleaned.at(-1);
+    if (!previous || note.start_s - previous.start_s >= MIN_TARGET_INTERVAL - EPSILON) {
+      cleaned.push(note);
+      continue;
+    }
+    const contextMidi = cleaned.at(-2)?.midi ?? audible[index + 1]?.midi ?? 67;
+    if (note.velocity > previous.velocity || (note.velocity === previous.velocity &&
+      Math.abs(note.midi - contextMidi) > Math.abs(previous.midi - contextMidi))) {
+      cleaned[cleaned.length - 1] = note;
+    }
+  }
+  return cleaned;
+}
+
+function noteCue(note: NoteFlowNote): Cue {
+  return {
+    time: note.start_s,
+    midi: note.midi,
+    velocity: clamp(note.velocity / 127, 0, 1),
+    noteDuration: Math.max(0.08, noteLength(note)),
+    source: 'melody',
+    isAccent: false,
+  };
+}
+
+function markMelodyAccents(melody: Cue[]) {
+  for (const [index, cue] of melody.entries()) {
+    const previous = melody[index - 1]?.velocity ?? 0;
+    const next = melody[index + 1]?.velocity ?? 0;
+    cue.isAccent = cue.velocity >= 0.78 && cue.velocity - Math.max(previous, next) >= 0.10 - EPSILON;
+  }
+}
+
+function lowerBound<T extends { time: number }>(timeline: T[], time: number): number {
+  let low = 0;
+  let high = timeline.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (timeline[middle].time < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function nearbyMelody(contour: Contour, time: number): number {
+  const i = lowerBound(contour, time);
+  const left = contour[i - 1];
+  const right = contour[i];
+  if (!left || !right) return (left ?? right)?.midiPitch ?? 67;
+  const blend = (time - left.time) / (right.time - left.time);
+  return left.midiPitch + (right.midiPitch - left.midiPitch) * blend;
+}
+
+function drumCue(hit: Onset, contour: Contour): Cue {
+  return {
+    time: hit.time,
+    midi: Math.round(nearbyMelody(contour, hit.time)),
+    velocity: clamp(hit.strength, 0, 1),
+    noteDuration: 0.12,
+    source: 'drum',
+    isAccent: hit.strength >= 0.72,
+  };
+}
+
+function spaceOnsets(onsets: Onset[], interval: number): Onset[] {
+  const spaced: Onset[] = [];
+  for (const hit of onsets) {
+    const previous = spaced.at(-1);
+    if (!previous || hit.time - previous.time >= interval - EPSILON) spaced.push(hit);
+    else if (hit.strength > previous.strength) spaced[spaced.length - 1] = hit;
+  }
+  return spaced;
+}
+
+function interludeCues(
+  notes: NoteFlowNote[], onsets: Onset[], contour: Contour, duration: number,
+  halfBeat: number, origin: number, snap: boolean,
+): Cue[] {
+  const hits: Onset[] = [];
+  let melodyEnd = 0;
+  for (let i = 0; i <= notes.length; i++) {
+    const gapEnd = notes[i]?.start_s ?? duration;
+    if (gapEnd - melodyEnd > 1.4 + EPSILON) {
+      const start = melodyEnd + 0.35;
+      const end = gapEnd - 0.35;
+      for (let j = lowerBound(onsets, start); j < onsets.length && onsets[j].time <= end; j++) {
+        const hit = onsets[j];
+        const grid = origin + Math.round((hit.time - origin) / halfBeat) * halfBeat;
+        const time = snap && grid >= start && grid <= end && Math.abs(grid - hit.time) <= 0.035 + EPSILON
+          ? grid : hit.time;
+        hits.push({ ...hit, time });
+      }
+    }
+    melodyEnd = Math.max(melodyEnd, notes[i]?.end_s ?? duration);
+  }
+  hits.sort((a, b) => a.time - b.time);
+  return spaceOnsets(hits, 0.26).map(hit => drumCue(hit, contour));
+}
+
+function contourCues(contour: Contour, rmsTimeline: AudioAnalysisData['rmsTimeline'], duration: number): Cue[] {
+  const melodyPeak = contour.reduce((peak, point) => Math.max(peak, point.energy), 0);
+  const rmsPeak = rmsTimeline.reduce((peak, point) => Math.max(peak, point.rms), 0);
+  const melodyThreshold = Math.max(0.008, melodyPeak * 0.32);
+  // The analyzer timestamps 125 ms frames at their center, including the shorter final frame.
+  const frameRadius = 0.0625;
+  const frameStart = (time: number) => Math.max(0, time - frameRadius, 2 * time - duration);
+  const active = contour.map(frame => {
+    const i = lowerBound(rmsTimeline, frame.time);
+    const left = rmsTimeline[i - 1];
+    const right = rmsTimeline[i];
+    const rms = left && right && frame.time - left.time < right.time - frame.time ? left : right ?? left;
+    return frame.time < duration && frame.energy >= melodyThreshold && (!rms || rms.rms >= rmsPeak * 0.16);
+  });
+
+  const melody: Cue[] = [];
+  for (let i = 0; i < contour.length;) {
+    const first = contour[i];
+    if (!active[i]) {
+      i++;
+      continue;
+    }
+
+    const time = frameStart(first.time);
+    let peak = first.energy;
+    let j = i + 1;
+    while (j < contour.length && active[j] && contour[j].time - contour[j - 1].time <= 0.19) {
+      const frame = contour[j];
+      const changedPitch = Math.abs(frame.midiPitch - first.midiPitch) >= 2;
+      const reattack = frame.energy >= contour[j - 1].energy * 1.5;
+      if (frameStart(frame.time) - time >= MIN_TARGET_INTERVAL - EPSILON && (changedPitch || reattack)) break;
+      peak = Math.max(peak, frame.energy);
+      j++;
+    }
+    const end = Math.min(duration, contour[j - 1].time + frameRadius,
+      j < contour.length ? frameStart(contour[j].time) : duration);
+    melody.push({
+      time,
+      midi: first.midiPitch,
+      velocity: clamp(peak / melodyPeak, 0, 1),
+      noteDuration: Math.max(0.08, end - time),
+      source: 'melody',
+      isAccent: false,
+    });
+    i = j;
+  }
+  return melody;
+}
+
+function autoDrumCues(onsets: Onset[], contour: Contour, melody: Cue[]): Cue[] {
+  const freeOnsets = onsets.filter(hit => {
+    const index = lowerBound(melody, hit.time);
+    return hit.time - (melody[index - 1]?.time ?? -Infinity) >= MIN_TARGET_INTERVAL - EPSILON &&
+      (melody[index]?.time ?? Infinity) - hit.time >= MIN_TARGET_INTERVAL - EPSILON;
+  });
+  return spaceOnsets(freeOnsets, MIN_TARGET_INTERVAL).map(hit => drumCue(hit, contour));
+}
+
+function makeSections(
+  rmsTimeline: AudioAnalysisData['rmsTimeline'], duration: number, beat: number, origin: number,
+): Section[] {
+  const ends: number[] = [];
+  const span = beat * (duration < beat * 32 ? 8 : 16);
+  if (span >= 0.1 && Number.isFinite(span)) {
+    const offset = origin % span;
+    const phase = offset < 0 ? offset + span : offset;
+    for (let time = phase; time < duration - EPSILON; time += span) {
+      if (time > EPSILON) ends.push(time);
+    }
+  }
+  ends.push(duration);
+
+  let rmsIndex = 0;
+  let start = 0;
+  const profiles = ends.map((end, index) => {
+    const final = index === ends.length - 1;
+    let sum = 0;
+    let count = 0;
+    while (rmsIndex < rmsTimeline.length && (rmsTimeline[rmsIndex].time < end || final)) {
+      const point = rmsTimeline[rmsIndex++];
+      if (point.time >= start && point.time <= end) {
+        sum += point.rms;
+        count++;
+      }
+    }
+    const profile = { start, end, rms: sum / Math.max(1, count) };
+    start = end;
+    return profile;
+  });
+  const peak = profiles.reduce((max, profile) => Math.max(max, profile.rms), 0);
+  return profiles.map(({ rms, ...section }) => ({
+    ...section,
+    energyLevel: rms <= 0 || rms < peak * 0.42 ? 'low' : rms < peak * 0.78 ? 'mid' : 'high',
+  }));
+}
+
+export function generateLevel({
+  title, sourceMode, analysis, noteflow,
+}: LevelParams): LevelData {
+  const duration = Number.isFinite(analysis.duration) ? Math.max(0, analysis.duration) : 0;
+  const validTempo = (tempo: number) => tempo > 0 && Number.isFinite(tempo) && Number.isFinite(480 / tempo);
+  const importedBeat = noteflow?.beat;
+  const beatInfo = importedBeat?.reliable && validTempo(importedBeat.bpm) &&
+    Number.isFinite(importedBeat.first_beat_s) ? importedBeat : undefined;
+  const bpm = beatInfo?.bpm ?? (validTempo(analysis.bpm) ? analysis.bpm : 120);
+  const beat = 60 / bpm;
+  const origin = beatInfo?.first_beat_s ?? 0;
+  const leadTime = clamp(beat * 1.35, 0.55, 0.80);
+  const notes = cleanNotes(noteflow?.notes ?? [], duration);
+  const contour = analysis.melodyContour.filter(point => Number.isFinite(point.time) &&
+    Number.isFinite(point.midiPitch) && Number.isFinite(point.energy) &&
+    point.time >= 0 && point.time <= duration).sort((a, b) => a.time - b.time);
+  const onsets = analysis.drumOnsets.filter(hit => Number.isFinite(hit.strength) &&
+    hit.time >= 0 && hit.time < duration).sort((a, b) => a.time - b.time);
+  const rmsTimeline = analysis.rmsTimeline.filter(point => Number.isFinite(point.time) &&
+    Number.isFinite(point.rms) && point.rms >= 0 && point.time >= 0 && point.time <= duration)
+    .sort((a, b) => a.time - b.time);
+  const melody = notes.length ? notes.map(noteCue) : contourCues(contour, rmsTimeline, duration);
+  markMelodyAccents(melody);
+  const drums = notes.length
+    ? interludeCues(notes, onsets, contour, duration, beat / 2, origin, !!beatInfo)
+    : autoDrumCues(onsets, contour, melody);
+  const cues = [...melody, ...drums].sort((a, b) => a.time - b.time);
+  if (!cues.length && duration > 0) {
+    cues.push(drumCue({ time: duration / 2, strength: 0.55 }, contour));
+  }
+
+  const pitch = pitchMapper(melody.length ? melody.map(cue => cue.midi) : contour.map(point => point.midiPitch));
+  const targets: LevelTarget[] = [];
+  const bar = 4 * beat;
+  const phrasePeriod = 8 * beat;
+  const barPhase = origin % bar;
+  const phrasePhase = origin % phrasePeriod;
+  let runStart = 0;
+  let runEnd = 0;
+  let direction = 1;
+  for (const [index, cue] of cues.entries()) {
+    if (index === runEnd) {
+      runStart = index;
+      runEnd = index + 1;
+      while (runEnd < cues.length && inRhythmicRun(cues[runEnd].time - cues[runEnd - 1].time)) runEnd++;
+    }
+    const isRun = runEnd - runStart >= 3;
+    const beatTime = cue.time;
+    const previous = targets.at(-1);
+    const phrasePosition = ((beatTime - phrasePhase) % phrasePeriod) / phrasePeriod;
+    const normalYaw = 0.37 * Math.sin(2 * Math.PI * phrasePosition);
+    const desired = { yaw: normalYaw, pitch: pitch(cue.midi) };
+    if (isRun && index === runStart) direction = desired.yaw > 0 ? -1 : 1;
+    if (isRun && index > runStart && previous) {
+      const yaw = previous.yaw + direction * 0.105;
+      if (Math.abs(yaw) > 0.50) {
+        direction *= -1;
+        desired.yaw = previous.yaw;
+        desired.pitch = previous.pitch + (previous.pitch > 0.02 ? -0.105 : 0.105);
+      } else {
+        const arc = 0.035 * Math.sin(Math.PI * (index - runStart) / (runEnd - runStart - 1));
+        desired.yaw = yaw;
+        desired.pitch = clamp(desired.pitch + arc, previous.pitch - 0.095, previous.pitch + 0.095);
+      }
+      desired.pitch = clamp(desired.pitch, -0.20, 0.24);
+    }
+    const barOffset = (beatTime - barPhase) % bar;
+    const isDownbeat = Math.min(Math.abs(barOffset), bar - Math.abs(barOffset)) <= 0.06 + EPSILON;
+    const target: LevelTarget = {
+      id: `target-${index + 1}`,
+      type: 'tap',
+      source: cue.source,
+      spawnTime: Math.max(0, beatTime - leadTime),
+      beatTime,
+      endTime: Math.min(duration, beatTime + 0.24),
+      noteDuration: cue.noteDuration,
+      isAccent: cue.isAccent || isDownbeat,
+      ...(isRun ? { isRun } : {}),
+      ...limitAim(desired, beatTime, previous),
+      midiPitch: cue.midi,
+      velocity: cue.velocity,
+    };
+    if (previous && beatTime - previous.beatTime <= 1.1 + EPSILON) previous.nextTargetId = target.id;
+    targets.push(target);
+  }
+
+  return { title, duration, sourceMode, bpm, sections: makeSections(rmsTimeline, duration, beat, origin), targets };
+}
