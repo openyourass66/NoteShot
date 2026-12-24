@@ -66,4 +66,27 @@ describe('第一人称武器模型切换', () => {
     vm.setWeapon('invalid_gun' as WeaponModelId);
     expect(vm.getWeapon()).toBe(DEFAULT_WEAPON_MODEL);
   });
+
+  it('AK-47 机匣与防尘盖沿枪身纵向延展，无横向错位突出', () => {
+    const vm = new FirstPersonViewmodel('ak47');
+    vm.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    let longHalfCylinders = 0;
+    vm.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CylinderGeometry) {
+        const params = obj.geometry.parameters;
+        if (params.thetaLength && params.thetaLength < Math.PI * 1.5) {
+          box.setFromObject(obj);
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          expect(size.x).toBeLessThan(0.08);
+          if (params.height > 0.1) {
+            longHalfCylinders += 1;
+            expect(size.z).toBeGreaterThan(size.x);
+          }
+        }
+      }
+    });
+    expect(longHalfCylinders).toBeGreaterThanOrEqual(2);
+  });
 });

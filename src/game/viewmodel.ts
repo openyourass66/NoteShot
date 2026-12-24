@@ -60,9 +60,9 @@ const WEAPON_RIGS: Record<WeaponModelId, WeaponRigConfig> = {
     },
   },
   ak47: {
-    basePos: new THREE.Vector3(0.245, -0.222, -0.49),
-    baseRot: new THREE.Euler(0.012, 0.065, -0.018, 'YXZ'),
-    muzzlePos: new THREE.Vector3(0, 0.026, -0.575),
+    basePos: new THREE.Vector3(0.215, -0.208, -0.465),
+    baseRot: new THREE.Euler(0.014, 0.092, -0.02, 'YXZ'),
+    muzzlePos: new THREE.Vector3(0, 0.024, -0.605),
     recoil: {
       kick: 0.052,
       maxKick: 0.082,
@@ -219,10 +219,10 @@ export class FirstPersonViewmodel {
       toneMapped: false,
     });
     this.woodMat = new THREE.MeshStandardMaterial({
-      color: 0x7c4a26, roughness: 0.72, metalness: 0.08,
+      color: 0x8b4a24, roughness: 0.66, metalness: 0.06,
     });
     this.woodDarkMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3419, roughness: 0.78, metalness: 0.06,
+      color: 0x623117, roughness: 0.72, metalness: 0.05,
     });
     this.chromeMat = new THREE.MeshStandardMaterial({
       color: 0xcbd5e1, roughness: 0.22, metalness: 0.88,
@@ -342,41 +342,51 @@ export class FirstPersonViewmodel {
   private addRifleArms(supportZ: number, supportY: number): void {
     const armGroup = new THREE.Group();
 
-    // Right trigger hand & forearm
-    const rightForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.056, 0.34, 12), this.sleeveMat);
+    // Right trigger hand & forearm (tucked cleanly off-screen bottom-right)
+    const rightForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.054, 0.34, 12), this.sleeveMat);
     rightForearm.rotation.set(1.42, 0, -0.28);
-    rightForearm.position.set(0.075, -0.15, 0.22);
+    rightForearm.position.set(0.072, -0.155, 0.22);
     armGroup.add(rightForearm);
 
-    const rightWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.044, 0.05, 12), this.gloveMat);
-    rightWrist.rotation.set(1.36, 0, -0.22);
-    rightWrist.position.set(0.026, -0.105, 0.09);
+    const rightWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.055, 12), this.gloveMat);
+    rightWrist.rotation.set(1.34, 0, -0.22);
+    rightWrist.position.set(0.024, -0.108, 0.088);
     armGroup.add(rightWrist);
 
-    const rightPalm = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.068, 0.074), this.gloveMat);
-    rightPalm.position.set(0.006, -0.074, 0.025);
+    const rightPalm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.066, 0.072), this.gloveMat);
+    rightPalm.position.set(0.005, -0.074, 0.022);
     rightPalm.rotation.set(0.28, -0.08, 0.06);
     armGroup.add(rightPalm);
 
-    // Left support arm reaching forward under the handguard
-    const leftForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.054, 0.44, 12), this.sleeveMat);
-    leftForearm.rotation.set(1.18, 0.42, 0.56);
-    leftForearm.position.set(-0.18, -0.165, supportZ + 0.14);
+    // Left support arm: continuous cylinder from off-screen bottom-left directly to the left wrist under handguard
+    const leftWristPos = new THREE.Vector3(-0.042, supportY - 0.036, supportZ + 0.026);
+    const leftElbowPos = new THREE.Vector3(-0.34, -0.28, supportZ + 0.34);
+    const leftArmVec = new THREE.Vector3().subVectors(leftWristPos, leftElbowPos);
+    const leftArmLen = leftArmVec.length();
+    const leftForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.05, leftArmLen, 12), this.sleeveMat);
+    leftForearm.position.copy(leftElbowPos).add(leftWristPos).multiplyScalar(0.5);
+    leftForearm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), leftArmVec.clone().normalize());
     armGroup.add(leftForearm);
 
-    const leftWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.055, 12), this.gloveMat);
-    leftWrist.rotation.set(1.15, 0.36, 0.48);
-    leftWrist.position.set(-0.056, supportY - 0.036, supportZ + 0.026);
-    armGroup.add(leftWrist);
+    const leftCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.039, 0.048, 12), this.gloveMat);
+    leftCuff.position.copy(leftWristPos);
+    leftCuff.quaternion.copy(leftForearm.quaternion);
+    armGroup.add(leftCuff);
 
-    const leftPalm = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.042, 0.076), this.gloveMat);
-    leftPalm.position.set(-0.008, supportY - 0.012, supportZ);
-    leftPalm.rotation.set(0.04, 0.08, -0.18);
+    // Left gloved hand cradling the bottom of the handguard
+    const leftPalm = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.034, 0.078), this.gloveMat);
+    leftPalm.position.set(-0.008, supportY - 0.024, supportZ);
+    leftPalm.rotation.set(0.04, 0.06, -0.14);
     armGroup.add(leftPalm);
 
-    const leftThumb = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.058), this.gloveMat);
-    leftThumb.position.set(-0.032, supportY + 0.018, supportZ - 0.006);
-    leftThumb.rotation.set(0.08, 0.18, 0);
+    const leftFingers = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.036, 0.066), this.gloveMat);
+    leftFingers.position.set(0.024, supportY - 0.004, supportZ - 0.004);
+    leftFingers.rotation.set(0, 0, 0.15);
+    armGroup.add(leftFingers);
+
+    const leftThumb = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.022, 0.062), this.gloveMat);
+    leftThumb.position.set(-0.03, supportY + 0.006, supportZ - 0.01);
+    leftThumb.rotation.set(0.08, 0.12, -0.2);
     armGroup.add(leftThumb);
 
     this.staticGroup.add(armGroup);
@@ -468,112 +478,177 @@ export class FirstPersonViewmodel {
   }
 
   private buildAk47(): void {
-    this.addRifleArms(-0.27, -0.012);
+    this.addRifleArms(-0.295, -0.008);
 
-    // Classic wooden buttstock front section (extends off-screen toward shoulder)
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.076, 0.24), this.woodMat);
-    stock.position.set(0, -0.02, 0.165);
-    stock.rotation.x = 0.09;
-    this.staticGroup.add(stock);
+    // Classic angled wooden buttstock + rear receiver tang
+    const stockTang = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.012, 0.055), this.frameMat);
+    stockTang.position.set(0, 0.015, 0.072);
+    stockTang.rotation.x = 0.12;
+    const stockNeck = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.054, 0.095), this.woodMat);
+    stockNeck.position.set(0, -0.014, 0.105);
+    stockNeck.rotation.x = 0.16;
+    const stockBody = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.084, 0.2), this.woodMat);
+    stockBody.position.set(0, -0.036, 0.22);
+    stockBody.rotation.x = 0.12;
+    const stockCheekRidge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.018, 0.19), this.woodDarkMat);
+    stockCheekRidge.position.set(0, 0.004, 0.215);
+    stockCheekRidge.rotation.x = 0.12;
+    this.staticGroup.add(stockTang, stockNeck, stockBody, stockCheekRidge);
 
-    // Wooden pistol grip
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.115, 0.048), this.woodDarkMat);
-    grip.position.set(0, -0.074, 0.022);
-    grip.rotation.x = 0.3;
-    this.staticGroup.add(grip);
+    // Wooden pistol grip with ferrule
+    const gripCap = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.012, 0.048), this.frameMat);
+    gripCap.position.set(0, -0.028, 0.012);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.112, 0.046), this.woodDarkMat);
+    grip.position.set(0, -0.078, 0.025);
+    grip.rotation.x = 0.32;
+    this.staticGroup.add(gripCap, grip);
 
-    // Trigger guard
-    const guardBottom = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.008, 0.056), this.frameMat);
-    guardBottom.position.set(0, -0.054, -0.034);
-    const guardFront = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.032, 0.008), this.frameMat);
-    guardFront.position.set(0, -0.038, -0.06);
-    this.staticGroup.add(guardBottom, guardFront);
+    // Trigger guard & trigger blade
+    const guardBottom = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.007, 0.056), this.frameMat);
+    guardBottom.position.set(0, -0.052, -0.032);
+    const guardFront = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.03, 0.007), this.frameMat);
+    guardFront.position.set(0, -0.037, -0.058);
+    const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.022, 0.008), this.slideMat);
+    trigger.position.set(0, -0.036, -0.025);
+    trigger.rotation.x = -0.35;
+    this.staticGroup.add(guardBottom, guardFront, trigger);
 
-    // Stamped steel receiver + ribbed top dust cover
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.052, 0.27), this.frameMat);
-    receiver.position.set(0, 0.002, -0.075);
+    // Stamped steel AK receiver
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.048, 0.265), this.frameMat);
+    receiver.position.set(0, 0.002, -0.072);
     this.staticGroup.add(receiver);
 
-    const dustCover = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.024, 0.245, 12, 1, false, 0, Math.PI), this.slideMat);
-    dustCover.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-    dustCover.position.set(0, 0.026, -0.065);
+    // Longitudinal arched dust cover along -Z (thetaStart=PI/2..3PI/2 maps to +Y after rotation.x=PI/2)
+    const dustCover = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.228, 16, 1, false, Math.PI / 2, Math.PI),
+      this.slideMat,
+    );
+    dustCover.rotation.x = Math.PI / 2;
+    dustCover.position.set(0, 0.025, -0.055);
     this.staticGroup.add(dustCover);
 
-    // Iconic curved banana magazine (3 angled segments)
-    const magTop = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.075, 0.064), this.slideMat);
-    magTop.position.set(0, -0.062, -0.125);
+    // Subtle AKM-style stamped ribs across the top dust cover
+    for (const zOff of [-0.01, -0.055, -0.1, -0.14]) {
+      const rib = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0232, 0.0232, 0.01, 14, 1, false, Math.PI / 2 + 0.18, Math.PI - 0.36),
+        this.frameMat,
+      );
+      rib.rotation.x = Math.PI / 2;
+      rib.position.set(0, 0.025, zOff);
+      this.staticGroup.add(rib);
+    }
+
+    // Rear dust-cover release button
+    const recoilButton = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.012), this.barrelMat);
+    recoilButton.position.set(0, 0.024, 0.062);
+    this.staticGroup.add(recoilButton);
+
+    // Right-side fire selector lever
+    const selector = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.012, 0.088), this.barrelMat);
+    selector.position.set(0.024, 0.008, -0.048);
+    selector.rotation.x = 0.08;
+    this.staticGroup.add(selector);
+
+    // Iconic curved banana magazine (4 smooth angled segments)
+    const magTop = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.062, 0.062), this.slideMat);
+    magTop.position.set(0, -0.055, -0.13);
     magTop.rotation.x = -0.12;
-    const magMid = new THREE.Mesh(new THREE.BoxGeometry(0.031, 0.078, 0.062), this.frameMat);
-    magMid.position.set(0, -0.128, -0.146);
-    magMid.rotation.x = -0.34;
-    const magBot = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.068, 0.058), this.slideMat);
-    magBot.position.set(0, -0.184, -0.182);
-    magBot.rotation.x = -0.56;
-    this.staticGroup.add(magTop, magMid, magBot);
+    const magMid1 = new THREE.Mesh(new THREE.BoxGeometry(0.029, 0.064, 0.06), this.frameMat);
+    magMid1.position.set(0, -0.112, -0.145);
+    magMid1.rotation.x = -0.32;
+    const magMid2 = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.062, 0.058), this.slideMat);
+    magMid2.position.set(0, -0.164, -0.172);
+    magMid2.rotation.x = -0.52;
+    const magFloor = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.012, 0.062), this.barrelMat);
+    magFloor.position.set(0, -0.194, -0.194);
+    magFloor.rotation.x = -0.58;
+    this.staticGroup.add(magTop, magMid1, magMid2, magFloor);
 
-    // Wooden lower & upper handguards
-    const lowerHandguard = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.038, 0.175), this.woodMat);
-    lowerHandguard.position.set(0, 0.004, -0.295);
-    const upperHandguard = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.02, 0.155, 12), this.woodDarkMat);
+    // Front trunnion & stepped rear tangent sight block
+    const sightBlock = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.03, 0.052), this.barrelMat);
+    sightBlock.position.set(0, 0.034, -0.192);
+    const sightLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.008, 0.042), this.slideMat);
+    sightLeaf.position.set(0, 0.051, -0.194);
+    sightLeaf.rotation.x = -0.06;
+    const rearGlowLeft = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.0045, 0.004), this.sightMat);
+    rearGlowLeft.position.set(-0.006, 0.054, -0.173);
+    const rearGlowRight = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.0045, 0.004), this.sightMat);
+    rearGlowRight.position.set(0.006, 0.054, -0.173);
+    this.staticGroup.add(sightBlock, sightLeaf, rearGlowLeft, rearGlowRight);
+
+    // Split wooden lower & upper handguards with steel retaining collars
+    const lowerHandguard = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.036, 0.165), this.woodMat);
+    lowerHandguard.position.set(0, 0.002, -0.295);
+    const lowerHandguardBottom = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.01, 0.155), this.woodDarkMat);
+    lowerHandguardBottom.position.set(0, -0.018, -0.295);
+    const upperHandguard = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0175, 0.0185, 0.145, 14, 1, false, Math.PI / 2, Math.PI),
+      this.woodMat,
+    );
     upperHandguard.rotation.x = Math.PI / 2;
-    upperHandguard.position.set(0, 0.036, -0.29);
-    this.staticGroup.add(lowerHandguard, upperHandguard);
+    upperHandguard.position.set(0, 0.028, -0.292);
+    const handguardCapFront = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.044, 0.014), this.barrelMat);
+    handguardCapFront.position.set(0, 0.01, -0.378);
+    const handguardCapRear = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.042, 0.012), this.barrelMat);
+    handguardCapRear.position.set(0, 0.008, -0.212);
+    this.staticGroup.add(lowerHandguard, lowerHandguardBottom, upperHandguard, handguardCapFront, handguardCapRear);
 
-    // Neon energy side strips along receiver & handguard
+    // Subtle neon combo accent strips recessed along the receiver sides
     for (const side of [-1, 1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.007, 0.21), this.railMat);
-      strip.position.set(side * 0.025, 0.012, -0.135);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.0055, 0.165), this.railMat);
+      strip.position.set(side * 0.0232, 0.006, -0.115);
       this.staticGroup.add(strip);
     }
 
-    // Gas tube, slanted gas block & exposed barrel
-    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.11, 12), this.barrelMat);
+    // Exposed gas tube, signature 45-degree slanted AK gas block & barrel
+    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.075, 12), this.barrelMat);
     gasTube.rotation.x = Math.PI / 2;
-    gasTube.position.set(0, 0.042, -0.39);
-    const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.036, 0.034), this.frameMat);
-    gasBlock.position.set(0, 0.032, -0.435);
-    gasBlock.rotation.x = 0.35;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.0125, 0.22, 14), this.barrelMat);
+    gasTube.position.set(0, 0.038, -0.415);
+    const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.036, 0.032), this.frameMat);
+    gasBlock.position.set(0, 0.028, -0.452);
+    gasBlock.rotation.x = 0.48;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0115, 0.22, 14), this.barrelMat);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.024, -0.468);
+    barrel.position.set(0, 0.018, -0.485);
     this.staticGroup.add(gasTube, gasBlock, barrel);
 
-    // Cleaning rod under barrel
-    const cleaningRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.17, 8), this.slideMat);
+    // Thin cleaning rod tucked under barrel
+    const cleaningRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.175, 8), this.slideMat);
     cleaningRod.rotation.x = Math.PI / 2;
-    cleaningRod.position.set(0, 0.006, -0.455);
+    cleaningRod.position.set(0, 0.004, -0.472);
     this.staticGroup.add(cleaningRod);
 
-    // Slant muzzle brake + glowing ring + bore
-    const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.036, 14), this.slideMat);
+    // Classic AK hooded-ear front sight tower (two side protective ears + center post)
+    const frontTower = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.034, 0.022), this.barrelMat);
+    frontTower.position.set(0, 0.038, -0.548);
+    const frontEarLeft = new THREE.Mesh(new THREE.BoxGeometry(0.0032, 0.018, 0.014), this.barrelMat);
+    frontEarLeft.position.set(-0.0085, 0.06, -0.548);
+    frontEarLeft.rotation.z = -0.16;
+    const frontEarRight = new THREE.Mesh(new THREE.BoxGeometry(0.0032, 0.018, 0.014), this.barrelMat);
+    frontEarRight.position.set(0.0085, 0.06, -0.548);
+    frontEarRight.rotation.z = 0.16;
+    const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.0028, 0.014, 0.003), this.sightMat);
+    frontPost.position.set(0, 0.059, -0.548);
+    this.staticGroup.add(frontTower, frontEarLeft, frontEarRight, frontPost);
+
+    // Classic AKM slant muzzle brake + subtle glowing muzzle collar + bore
+    const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.038, 14), this.slideMat);
     muzzleBrake.rotation.x = Math.PI / 2;
-    muzzleBrake.position.set(0, 0.024, -0.562);
-    const muzzleRing = new THREE.Mesh(new THREE.CylinderGeometry(0.0142, 0.0142, 0.005, 14), this.railMat);
+    muzzleBrake.position.set(0, 0.018, -0.592);
+    const muzzleRing = new THREE.Mesh(new THREE.CylinderGeometry(0.0128, 0.0128, 0.0045, 14), this.railMat);
     muzzleRing.rotation.x = Math.PI / 2;
-    muzzleRing.position.set(0, 0.024, -0.548);
-    const bore = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), this.boreMat);
+    muzzleRing.position.set(0, 0.018, -0.575);
+    const bore = new THREE.Mesh(new THREE.CircleGeometry(0.0075, 12), this.boreMat);
     bore.rotation.y = Math.PI;
-    bore.position.set(0, 0.024, -0.581);
+    bore.position.set(0, 0.018, -0.612);
     this.staticGroup.add(muzzleBrake, muzzleRing, bore);
 
-    // Tangent rear sight + classic hooded front sight post
-    const rearSight = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.016, 0.042), this.barrelMat);
-    rearSight.position.set(0, 0.048, -0.185);
-    const rearGlow = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.004, 0.005), this.sightMat);
-    rearGlow.position.set(0, 0.056, -0.165);
-    const frontPostBase = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.038, 0.02), this.barrelMat);
-    frontPostBase.position.set(0, 0.046, -0.525);
-    const frontHood = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0028, 8, 16), this.barrelMat);
-    frontHood.position.set(0, 0.068, -0.525);
-    const frontDot = new THREE.Mesh(new THREE.BoxGeometry(0.0038, 0.01, 0.0038), this.sightMat);
-    frontDot.position.set(0, 0.066, -0.525);
-    this.staticGroup.add(rearSight, rearGlow, frontPostBase, frontHood, frontDot);
-
-    // Reciprocating bolt carrier & charging handle on right side
-    const boltBody = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.018, 0.082), this.chromeMat);
-    boltBody.position.set(0.024, 0.02, -0.115);
-    const chargingHandle = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.009, 0.014), this.chromeMat);
-    chargingHandle.position.set(0.039, 0.02, -0.132);
+    // Reciprocating metallic bolt carrier & curved charging handle on right side
+    const boltBody = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.015, 0.076), this.chromeMat);
+    boltBody.position.set(0.022, 0.02, -0.115);
+    const chargingHandle = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.0075, 0.011), this.chromeMat);
+    chargingHandle.position.set(0.034, 0.02, -0.132);
+    chargingHandle.rotation.z = 0.25;
     this.slideGroup.add(boltBody, chargingHandle);
   }
 
