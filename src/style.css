@@ -2601,6 +2601,61 @@ input[type='range'] {
   gap: 12px;
 }
 
+/* Reserve bottom safe space on lobby overlays so the floating BGM dock never overlaps panel footers */
+#menu-overlay,
+#practice-setup-overlay {
+  padding: 20px 24px 80px;
+}
+
+#menu-overlay .panel-card,
+#practice-setup-overlay .panel-card {
+  max-height: calc(100vh - 100px);
+}
+
+@media (max-height: 820px) {
+  #menu-overlay,
+  #practice-setup-overlay {
+    padding: 14px 20px 72px;
+  }
+  #menu-overlay .panel-card,
+  #practice-setup-overlay .panel-card {
+    max-height: calc(100vh - 86px);
+    padding: 18px 24px;
+  }
+  #menu-overlay .brand-header,
+  #practice-setup-overlay .brand-header {
+    margin-bottom: 12px;
+  }
+  #menu-overlay .lobby-tracks-box {
+    gap: 10px;
+  }
+  #menu-overlay .track-list-grid {
+    max-height: min(240px, 31vh);
+  }
+  #menu-overlay .compact-dropzone {
+    padding: 10px 14px;
+  }
+  #menu-overlay .theme-bar,
+  #practice-setup-overlay .theme-bar {
+    margin-top: 10px;
+    padding: 8px 12px;
+  }
+  #menu-overlay .action-footer,
+  #practice-setup-overlay .action-footer {
+    margin-top: 12px;
+  }
+  #practice-setup-overlay .panel-card.practice-setup-card {
+    gap: 10px;
+  }
+  #practice-setup-overlay .practice-mode-card {
+    padding: 10px 12px !important;
+  }
+  .lobby-bgm-dock {
+    right: 14px;
+    bottom: 12px;
+  }
+}
+
 @media (max-width: 760px) {
   .practice-mode-grid,
   .practice-setup-split {

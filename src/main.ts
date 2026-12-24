@@ -354,17 +354,17 @@ function renderAppShell(): HTMLElement {
         </div>
 
         <div class="title-actions">
-          <button id="title-enter-btn" type="button" class="btn-hero-primary">
-            <span>进入选曲大厅</span>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
-          <button id="title-quickplay-btn" type="button" class="btn-hero-secondary" title="无需导入，直接进入随机节奏练枪靶场">
+          <button id="title-quickplay-btn" type="button" class="btn-hero-primary" title="无需导入，直接进入随机节奏练枪靶场">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
               <path d="M7 5.5v13l11-6.5-11-6.5z" />
             </svg>
-            <span>快速开打</span>
+            <span>快速练枪</span>
+          </button>
+          <button id="title-enter-btn" type="button" class="btn-hero-secondary">
+            <span>选曲大厅</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
           </button>
           <button id="title-settings-btn" type="button" class="btn-hero-ghost" title="打开操作、准星与音频设置">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -376,9 +376,9 @@ function renderAppShell(): HTMLElement {
         </div>
 
         <div class="title-footer-hint">
-          <span>快速开打支持 6 种随机节奏练枪模式</span>
+          <span>快速练枪支持 6 种随机节奏模式</span>
           <span class="hint-sep" aria-hidden="true">·</span>
-          <span>支持 .noteflow / MP3 / WAV</span>
+          <span>选曲大厅支持 .noteflow / MP3 / WAV</span>
         </div>
       </div>
 
@@ -1854,7 +1854,10 @@ function bootstrap(): void {
     el.resAccuracy.textContent = `${results.accuracyPct.toFixed(1)}%`;
     el.resBullseye.textContent = `${results.bullseyePct.toFixed(1)}%`;
     el.resMaxCombo.textContent = `${results.maxCombo}x`;
-    el.resReaction.textContent = `${Math.round(results.avgReactionMs)} ms`;
+    el.resReaction.textContent =
+      results.hits > 0 && results.avgReactionMs > 0
+        ? `${Math.round(results.avgReactionMs)} ms`
+        : '--';
 
     el.resBarEarly.style.width = `${results.earlyPct}%`;
     el.resBarPerfect.style.width = `${results.perfectPct}%`;
