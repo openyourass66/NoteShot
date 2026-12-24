@@ -13,8 +13,17 @@ import {
 } from './audio/randomPractice';
 import type { ArenaThemeCombo } from './game/arenaThemes';
 import { GameEngine } from './game/engine';
+import {
+  SENSITIVITY_PROFILES,
+  clampSensitivity,
+  computeCmPer360,
+  convertSensitivity,
+  getSensitivityProfile,
+} from './game/sensitivity';
 import { generateLevel } from './level/generator';
 import type {
+  CrosshairSettings,
+  CrosshairStyle,
   GameScreen,
   GameSettings,
   HudSnapshot,
@@ -26,8 +35,10 @@ import type {
   PracticePresetId,
   RandomPracticeConfig,
   ResultsSummary,
+  SensitivityProfileId,
   TargetSource,
   TimingCategory,
+  TrackDifficulty,
 } from './types';
 
 const SETTINGS_STORAGE_KEY = 'noteshot_settings_v1';
@@ -50,12 +61,100 @@ function saveLobbyBgmMuted(muted: boolean): void {
   }
 }
 
+const DEFAULT_CROSSHAIR: CrosshairSettings = {
+  style: 'cross_dot',
+  size: 10,
+  thickness: 2,
+  gap: 3,
+  color: '#00e5ff',
+  outline: true,
+};
+
 const DEFAULT_SETTINGS: GameSettings = {
+  sensitivityProfile: 'noteshot',
   sensitivity: 1.0,
+  dpi: 800,
+  fov: 103,
+  showViewmodel: true,
+  crosshair: { ...DEFAULT_CROSSHAIR },
   musicVolume: 0.72,
   sfxVolume: 0.9,
   audioOffsetMs: 0,
 };
+
+const CROSSHAIR_STYLES: ReadonlyArray<{ id: CrosshairStyle; label: string }> = [
+  { id: 'cross_dot', label: '十字 + 中心点' },
+  { id: 'cross', label: '纯十字' },
+  { id: 'dot', label: '纯中心点' },
+  { id: 'ring', label: '战术圆环' },
+];
+
+const CROSSHAIR_COLOR_PRESETS: readonly string[] = [
+  '#00e5ff',
+  '#22ff88',
+  '#ffffff',
+  '#ffe600',
+  '#ff3d71',
+  '#d946ef',
+];
+
+const DIFFICULTY_META: Record<TrackDifficulty, { label: string; cls: string }> = {
+  warmup: { label: '热手', cls: 'diff-warmup' },
+  standard: { label: '标准', cls: 'diff-standard' },
+  advanced: { label: '进阶', cls: 'diff-advanced' },
+  speed: { label: '高速', cls: 'diff-speed' },
+};
+
+function createDefaultSettings(): GameSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    crosshair: { ...DEFAULT_CROSSHAIR },
+  };
+}
+
+function isValidHexColor(val: unknown): val is string {
+  return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val);
+}
+
+function renderCrosshairSvg(ch: CrosshairSettings): string {
+  const size = clampNum(ch.size, 4, 24, DEFAULT_CROSSHAIR.size);
+  const thick = clampNum(ch.thickness, 1, 6, DEFAULT_CROSSHAIR.thickness);
+  const gap = clampNum(ch.gap, 0, 14, DEFAULT_CROSSHAIR.gap);
+  const color = isValidHexColor(ch.color) ? ch.color : DEFAULT_CROSSHAIR.color;
+  const outlineAttr = ch.outline
+    ? 'stroke="rgba(4,8,18,0.9)" stroke-width="1.5" paint-order="stroke"'
+    : '';
+  const halfT = thick / 2;
+  const parts: string[] = [];
+
+  if (ch.style === 'cross' || ch.style === 'cross_dot') {
+    const start = gap + halfT;
+    parts.push(
+      `<rect x="${-halfT}" y="${-(start + size)}" width="${thick}" height="${size}" rx="${Math.min(1, halfT)}" fill="${color}" ${outlineAttr} />`,
+      `<rect x="${-halfT}" y="${start}" width="${thick}" height="${size}" rx="${Math.min(1, halfT)}" fill="${color}" ${outlineAttr} />`,
+      `<rect x="${-(start + size)}" y="${-halfT}" width="${size}" height="${thick}" rx="${Math.min(1, halfT)}" fill="${color}" ${outlineAttr} />`,
+      `<rect x="${start}" y="${-halfT}" width="${size}" height="${thick}" rx="${Math.min(1, halfT)}" fill="${color}" ${outlineAttr} />`,
+    );
+  }
+  if (ch.style === 'dot' || ch.style === 'cross_dot') {
+    const dotR = ch.style === 'dot' ? Math.max(1.8, thick * 1.15) : Math.max(1.3, thick * 0.72);
+    parts.push(`<circle cx="0" cy="0" r="${dotR.toFixed(2)}" fill="${color}" ${outlineAttr} />`);
+  }
+  if (ch.style === 'ring') {
+    const radius = Math.max(3, size + gap * 0.45);
+    if (ch.outline) {
+      parts.push(
+        `<circle cx="0" cy="0" r="${radius.toFixed(2)}" fill="none" stroke="rgba(4,8,18,0.85)" stroke-width="${(thick + 2.4).toFixed(2)}" />`,
+      );
+    }
+    parts.push(
+      `<circle cx="0" cy="0" r="${radius.toFixed(2)}" fill="none" stroke="${color}" stroke-width="${thick.toFixed(2)}" />`,
+      `<circle cx="0" cy="0" r="${Math.max(1.3, thick * 0.7).toFixed(2)}" fill="${color}" ${outlineAttr} />`,
+    );
+  }
+
+  return `<svg class="crosshair-svg" viewBox="-42 -42 84 84" width="84" height="84" aria-hidden="true">${parts.join('')}</svg>`;
+}
 
 function loadPracticeConfig(): RandomPracticeConfig {
   try {
@@ -93,16 +192,35 @@ function practiceConfigEquals(a?: RandomPracticeConfig, b?: RandomPracticeConfig
 function loadSettings(): GameSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    if (!raw) return createDefaultSettings();
+    const parsed = JSON.parse(raw) as Partial<GameSettings> & { crosshair?: Partial<CrosshairSettings> };
+    const profile: SensitivityProfileId = SENSITIVITY_PROFILES.some((p) => p.id === parsed.sensitivityProfile)
+      ? (parsed.sensitivityProfile as SensitivityProfileId)
+      : DEFAULT_SETTINGS.sensitivityProfile;
+    const ch: Partial<CrosshairSettings> = parsed.crosshair ?? {};
+    const style: CrosshairStyle = CROSSHAIR_STYLES.some((s) => s.id === ch.style)
+      ? (ch.style as CrosshairStyle)
+      : DEFAULT_CROSSHAIR.style;
     return {
-      sensitivity: clampNum(parsed.sensitivity, 0.2, 2.5, DEFAULT_SETTINGS.sensitivity),
+      sensitivityProfile: profile,
+      sensitivity: clampSensitivity(profile, typeof parsed.sensitivity === 'number' ? parsed.sensitivity : DEFAULT_SETTINGS.sensitivity),
+      dpi: Math.round(clampNum(parsed.dpi, 200, 6400, DEFAULT_SETTINGS.dpi)),
+      fov: Math.round(clampNum(parsed.fov, 70, 120, DEFAULT_SETTINGS.fov)),
+      showViewmodel: typeof parsed.showViewmodel === 'boolean' ? parsed.showViewmodel : DEFAULT_SETTINGS.showViewmodel,
+      crosshair: {
+        style,
+        size: Math.round(clampNum(ch.size, 4, 24, DEFAULT_CROSSHAIR.size)),
+        thickness: Math.round(clampNum(ch.thickness, 1, 6, DEFAULT_CROSSHAIR.thickness)),
+        gap: Math.round(clampNum(ch.gap, 0, 14, DEFAULT_CROSSHAIR.gap)),
+        color: isValidHexColor(ch.color) ? ch.color : DEFAULT_CROSSHAIR.color,
+        outline: typeof ch.outline === 'boolean' ? ch.outline : DEFAULT_CROSSHAIR.outline,
+      },
       musicVolume: clampNum(parsed.musicVolume, 0, 1, DEFAULT_SETTINGS.musicVolume),
       sfxVolume: clampNum(parsed.sfxVolume, 0, 1, DEFAULT_SETTINGS.sfxVolume),
       audioOffsetMs: clampNum(parsed.audioOffsetMs, -150, 150, DEFAULT_SETTINGS.audioOffsetMs),
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return createDefaultSettings();
   }
 }
 
@@ -205,9 +323,7 @@ function renderAppShell(): HTMLElement {
         <span id="hud-sens-text">灵敏度 1.00</span>
       </div>
 
-      <div id="crosshair" class="crosshair">
-        <div class="crosshair-dot"></div>
-      </div>
+      <div id="crosshair" class="crosshair"></div>
       <div id="hit-callout" class="hit-callout"></div>
     </div>
 
@@ -294,6 +410,13 @@ function renderAppShell(): HTMLElement {
             </svg>
             <span>快速开打</span>
           </button>
+          <button id="title-settings-btn" type="button" class="btn-hero-ghost" title="打开操作、准星与音频设置">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>设置</span>
+          </button>
         </div>
 
         <div class="title-footer-hint">
@@ -361,88 +484,56 @@ function renderAppShell(): HTMLElement {
             </div>
             <p class="brand-subtitle">纯净节奏点射 · 靶心弱点暴击 · 长音一枪延音共鸣 · PC 鼠标锁定 3D 霓虹靶场</p>
           </div>
-          <div class="mode-legend">
-            <span class="legend-pill"><span class="legend-dot melody"></span>主旋律点射</span>
-            <span class="legend-pill"><span class="legend-dot drum"></span>间奏重拍</span>
-            <span class="legend-pill"><span class="legend-dot crit"></span>靶心暴击 CRIT</span>
+          <div class="brand-header-right">
+            <div class="mode-legend">
+              <span class="legend-pill"><span class="legend-dot melody"></span>主旋律点射</span>
+              <span class="legend-pill"><span class="legend-dot drum"></span>间奏重拍</span>
+              <span class="legend-pill"><span class="legend-dot crit"></span>靶心暴击 CRIT</span>
+            </div>
+            <button id="menu-settings-btn" type="button" class="btn-open-settings" title="打开操作、准星与音频设置">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.2" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>设置</span>
+            </button>
           </div>
         </div>
 
-        <div class="menu-grid">
-          <!-- Left: Audio & Optional NoteFlow -->
-          <div class="section-box">
-            <div class="section-title">
-              <span>选择曲目</span>
-              <span class="optional-tag">打开即玩或上传本地音频</span>
-            </div>
-
-            <div id="builtin-track-list" class="track-list">
-              ${BUILTIN_TRACKS.map(
-                (track, idx) => `
-                <button type="button" class="track-option ${idx === 0 ? 'selected' : ''}" data-track-id="${track.id}">
-                  <div class="track-option-title">${track.title}</div>
-                  <div class="track-option-meta">${track.subtitle} · ${Math.round(track.duration)}s</div>
-                </button>`,
-              ).join('')}
-            </div>
-
-            <label id="audio-dropzone" class="dropzone">
-              <input id="audio-file-input" type="file" multiple accept=".mp3,.wav,audio/mpeg,audio/wav,.noteflow,.json,application/json" />
-              <div class="dropzone-main">拖入或点击导入音频 / NoteFlow 曲谱</div>
-              <div class="dropzone-sub">支持 .noteflow 项目包、MP3 / WAV，或同时选择音频 + NoteFlow JSON（纯本地解析）</div>
-            </label>
-
-            <div id="local-audio-chip" class="file-chip-row hidden">
-              <span id="local-audio-name"></span>
-              <button id="clear-audio-btn" type="button" class="chip-clear-btn">清除</button>
-            </div>
-
-            <div id="noteflow-chip" class="file-chip-row noteflow hidden">
-              <span id="noteflow-name"></span>
-              <button id="clear-nf-btn" type="button" class="chip-clear-btn">移除</button>
-            </div>
+        <div class="section-box lobby-tracks-box">
+          <div class="section-title">
+            <span>选择内置曲目（${BUILTIN_TRACKS.length} 首）</span>
+            <span class="optional-tag">96 BPM 热手 → 152 BPM 疾速挑战 · 或导入本地音频</span>
           </div>
 
-          <!-- Right: Settings -->
-          <div class="section-box">
-            <div class="section-title">
-              <span>手感与音频设置</span>
-              <span class="optional-tag">实时生效</span>
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-item">
-                <div class="slider-header">
-                  <span>鼠标灵敏度</span>
-                  <span id="menu-sens-val" class="slider-val">1.00</span>
+          <div id="builtin-track-list" class="track-list-grid">
+            ${BUILTIN_TRACKS.map((track, idx) => {
+              const diff = DIFFICULTY_META[track.difficulty];
+              return `
+              <button type="button" class="track-option ${idx === 0 ? 'selected' : ''}" data-track-id="${track.id}">
+                <div class="track-option-top">
+                  <span class="track-option-title">${track.title}</span>
+                  <span class="track-diff-badge ${diff.cls}">${diff.label}</span>
                 </div>
-                <input id="menu-sens-slider" type="range" min="0.2" max="2.5" step="0.05" />
-              </div>
+                <div class="track-option-meta">${track.subtitle} · ${Math.round(track.duration)}s</div>
+              </button>`;
+            }).join('')}
+          </div>
 
-              <div class="slider-item">
-                <div class="slider-header">
-                  <span>原曲伴奏音量</span>
-                  <span id="menu-music-val" class="slider-val">72%</span>
-                </div>
-                <input id="menu-music-slider" type="range" min="0" max="1" step="0.02" />
-              </div>
+          <label id="audio-dropzone" class="dropzone compact-dropzone">
+            <input id="audio-file-input" type="file" multiple accept=".mp3,.wav,audio/mpeg,audio/wav,.noteflow,.json,application/json" />
+            <div class="dropzone-main">拖入或点击导入本地音频 / NoteFlow 曲谱</div>
+            <div class="dropzone-sub">支持 .noteflow 项目包、MP3 / WAV，或同时选择音频 + NoteFlow JSON（纯本地解析）</div>
+          </label>
 
-              <div class="slider-item">
-                <div class="slider-header">
-                  <span>击中音效音量</span>
-                  <span id="menu-sfx-val" class="slider-val">90%</span>
-                </div>
-                <input id="menu-sfx-slider" type="range" min="0" max="1" step="0.02" />
-              </div>
+          <div id="local-audio-chip" class="file-chip-row hidden">
+            <span id="local-audio-name"></span>
+            <button id="clear-audio-btn" type="button" class="chip-clear-btn">清除</button>
+          </div>
 
-              <div class="slider-item">
-                <div class="slider-header">
-                  <span>音频偏移校准 (Offset)</span>
-                  <span id="menu-offset-val" class="slider-val">0 ms</span>
-                </div>
-                <input id="menu-offset-slider" type="range" min="-150" max="150" step="5" />
-              </div>
-            </div>
+          <div id="noteflow-chip" class="file-chip-row noteflow hidden">
+            <span id="noteflow-name"></span>
+            <button id="clear-nf-btn" type="button" class="chip-clear-btn">移除</button>
           </div>
         </div>
 
@@ -479,48 +570,216 @@ function renderAppShell(): HTMLElement {
     <div id="pause-overlay" class="overlay-layer hidden">
       <div class="panel-card compact">
         <div class="modal-title">已暂停</div>
-        <div id="pause-subtitle" class="modal-sub">可即时微调灵敏度、音量与音频偏移，点击「继续」重新锁定鼠标</div>
+        <div id="pause-subtitle" class="modal-sub">可随时打开完整设置微调瞄准、准星与音频，点击「继续游戏」重新锁定鼠标</div>
 
         ${renderPracticeControlsHtml('pause')}
 
-        <div class="slider-group">
-          <div class="slider-item">
-            <div class="slider-header">
-              <span>鼠标灵敏度</span>
-              <span id="pause-sens-val" class="slider-val">1.00</span>
-            </div>
-            <input id="pause-sens-slider" type="range" min="0.2" max="2.5" step="0.05" />
-          </div>
-
-          <div class="slider-item">
-            <div class="slider-header">
-              <span>原曲伴奏音量</span>
-              <span id="pause-music-val" class="slider-val">72%</span>
-            </div>
-            <input id="pause-music-slider" type="range" min="0" max="1" step="0.02" />
-          </div>
-
-          <div class="slider-item">
-            <div class="slider-header">
-              <span>击中音效音量</span>
-              <span id="pause-sfx-val" class="slider-val">90%</span>
-            </div>
-            <input id="pause-sfx-slider" type="range" min="0" max="1" step="0.02" />
-          </div>
-
-          <div class="slider-item">
-            <div class="slider-header">
-              <span>音频偏移校准 (Offset)</span>
-              <span id="pause-offset-val" class="slider-val">0 ms</span>
-            </div>
-            <input id="pause-offset-slider" type="range" min="-150" max="150" step="5" />
-          </div>
+        <div class="pause-settings-summary">
+          <div id="pause-settings-readout" class="pause-settings-readout">灵敏度 1.00 · FOV 103°</div>
+          <button id="pause-settings-btn" type="button" class="btn-open-settings">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>打开完整设置</span>
+          </button>
         </div>
 
         <div class="modal-actions">
           <button id="pause-menu-btn" type="button" class="btn-secondary">返回主菜单</button>
           <button id="pause-restart-btn" type="button" class="btn-secondary">重新开始</button>
           <button id="pause-resume-btn" type="button" class="btn-primary">继续游戏</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Standalone Tabbed Settings Modal (Aimlabs-style Controls, Crosshair, Audio) -->
+    <div id="settings-overlay" class="overlay-layer settings-overlay hidden" role="dialog" aria-modal="true" aria-label="游戏设置">
+      <div class="panel-card settings-card">
+        <div class="settings-header">
+          <div>
+            <div class="modal-title">设置中心</div>
+            <div class="modal-sub">参考 Aimlabs 瞄准参数体系 · 修改实时生效并自动保存</div>
+          </div>
+          <button id="settings-close-x-btn" type="button" class="btn-icon-close" aria-label="关闭设置">✕</button>
+        </div>
+
+        <div class="settings-tabs" role="tablist">
+          <button type="button" class="settings-tab active" data-settings-tab="aim" role="tab" aria-selected="true">瞄准与操作</button>
+          <button type="button" class="settings-tab" data-settings-tab="crosshair" role="tab" aria-selected="false">准星外观</button>
+          <button type="button" class="settings-tab" data-settings-tab="audio" role="tab" aria-selected="false">音频与校准</button>
+        </div>
+
+        <!-- Tab 1: Aim & Controls -->
+        <div id="settings-pane-aim" class="settings-pane">
+          <div class="settings-block">
+            <div class="settings-block-header">
+              <span>FPS 灵敏度预设</span>
+              <span class="optional-tag">切换游戏自动保持相同 cm/360°</span>
+            </div>
+            <div id="sens-profile-group" class="pill-group">
+              ${SENSITIVITY_PROFILES.map(
+                (p) => `<button type="button" class="pill-btn" data-sens-profile="${p.id}">${p.label}</button>`,
+              ).join('')}
+            </div>
+          </div>
+
+          <div class="settings-block">
+            <div class="slider-item">
+              <div class="slider-header">
+                <span id="set-sens-label">鼠标灵敏度</span>
+                <div class="num-input-wrap">
+                  <input id="set-sens-number" type="number" class="num-input" step="0.01" />
+                </div>
+              </div>
+              <input id="set-sens-slider" type="range" min="0.1" max="3.0" step="0.02" />
+            </div>
+
+            <div class="dpi-cm-row">
+              <div class="dpi-control">
+                <span class="dpi-label">鼠标 DPI</span>
+                <input id="set-dpi-input" type="number" class="num-input" min="200" max="6400" step="50" value="800" />
+                <div class="dpi-presets">
+                  <button type="button" class="mini-chip-btn" data-dpi="400">400</button>
+                  <button type="button" class="mini-chip-btn" data-dpi="800">800</button>
+                  <button type="button" class="mini-chip-btn" data-dpi="1600">1600</button>
+                </div>
+              </div>
+              <div class="cm360-card">
+                <span class="cm360-label">转身距离</span>
+                <span id="set-cm360-val" class="cm360-val">37.4 cm/360°</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-block">
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>水平视野（FOV）</span>
+                <span id="set-fov-val" class="slider-val">103°</span>
+              </div>
+              <input id="set-fov-slider" type="range" min="70" max="120" step="1" />
+              <div class="fov-presets">
+                <button type="button" class="mini-chip-btn" data-fov="90">90° 紧凑</button>
+                <button type="button" class="mini-chip-btn" data-fov="103">103° Valorant / OW2</button>
+                <button type="button" class="mini-chip-btn" data-fov="106">106° CS2 16:9</button>
+                <button type="button" class="mini-chip-btn" data-fov="110">110° Apex</button>
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <div class="toggle-text">
+                <span class="toggle-title">显示第一人称持枪模型</span>
+                <span class="toggle-desc">关闭后隐藏枪械与手臂，进入 Aimlabs 纯准星练枪视野</span>
+              </div>
+              <input id="set-viewmodel-toggle" type="checkbox" class="toggle-switch" checked />
+            </label>
+          </div>
+        </div>
+
+        <!-- Tab 2: Crosshair -->
+        <div id="settings-pane-crosshair" class="settings-pane hidden">
+          <div id="crosshair-preview-box" class="crosshair-preview-box">
+            <div id="crosshair-preview" class="crosshair-preview-stage"></div>
+            <button id="crosshair-preview-bg-btn" type="button" class="mini-chip-btn preview-bg-toggle">切换浅色背景</button>
+          </div>
+
+          <div class="settings-block">
+            <div class="settings-block-header">
+              <span>准星样式</span>
+            </div>
+            <div id="crosshair-style-group" class="pill-group">
+              ${CROSSHAIR_STYLES.map(
+                (s) => `<button type="button" class="pill-btn" data-ch-style="${s.id}">${s.label}</button>`,
+              ).join('')}
+            </div>
+          </div>
+
+          <div class="settings-block slider-group">
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>准星大小</span>
+                <span id="set-ch-size-val" class="slider-val">10 px</span>
+              </div>
+              <input id="set-ch-size-slider" type="range" min="4" max="24" step="1" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>线条粗细</span>
+                <span id="set-ch-thick-val" class="slider-val">2 px</span>
+              </div>
+              <input id="set-ch-thick-slider" type="range" min="1" max="6" step="1" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>中心间隙</span>
+                <span id="set-ch-gap-val" class="slider-val">3 px</span>
+              </div>
+              <input id="set-ch-gap-slider" type="range" min="0" max="14" step="1" />
+            </div>
+
+            <div class="color-picker-row">
+              <span>准星颜色</span>
+              <div class="color-swatches">
+                ${CROSSHAIR_COLOR_PRESETS.map(
+                  (hex) => `<button type="button" class="color-swatch-btn" data-ch-color="${hex}" style="background:${hex}" aria-label="选择颜色 ${hex}"></button>`,
+                ).join('')}
+                <input id="set-ch-color-input" type="color" class="color-native-input" value="#00e5ff" title="自定义颜色" />
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <div class="toggle-text">
+                <span class="toggle-title">外描边增强</span>
+                <span class="toggle-desc">为准星添加暗色锐利描边，在极简光室与暖阳沙丘等浅色靶场更清晰</span>
+              </div>
+              <input id="set-ch-outline-toggle" type="checkbox" class="toggle-switch" checked />
+            </label>
+          </div>
+        </div>
+
+        <!-- Tab 3: Audio & Calibration -->
+        <div id="settings-pane-audio" class="settings-pane hidden">
+          <div class="settings-block slider-group">
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>原曲伴奏音量</span>
+                <span id="set-music-val" class="slider-val">72%</span>
+              </div>
+              <input id="set-music-slider" type="range" min="0" max="1" step="0.02" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>击中音效音量</span>
+                <span id="set-sfx-val" class="slider-val">90%</span>
+              </div>
+              <input id="set-sfx-slider" type="range" min="0" max="1" step="0.02" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-header">
+                <span>音频偏移校准 (Offset)</span>
+                <span id="set-offset-val" class="slider-val">0 ms</span>
+              </div>
+              <input id="set-offset-slider" type="range" min="-150" max="150" step="5" />
+            </div>
+
+            <label class="toggle-row">
+              <div class="toggle-text">
+                <span class="toggle-title">主页与大厅背景音乐</span>
+                <span class="toggle-desc">开启后在标题页与选曲大厅播放氛围 BGM，对局开始自动淡出</span>
+              </div>
+              <input id="set-lobby-bgm-toggle" type="checkbox" class="toggle-switch" checked />
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-footer">
+          <button id="settings-reset-btn" type="button" class="btn-secondary">恢复默认</button>
+          <button id="settings-done-btn" type="button" class="btn-primary">完成</button>
         </div>
       </div>
     </div>
@@ -623,7 +882,9 @@ function bootstrap(): void {
     titleOverlay: document.getElementById('title-overlay') as HTMLElement,
     titleEnterBtn: document.getElementById('title-enter-btn') as HTMLButtonElement,
     titleQuickplayBtn: document.getElementById('title-quickplay-btn') as HTMLButtonElement,
+    titleSettingsBtn: document.getElementById('title-settings-btn') as HTMLButtonElement,
     menuBackTitleBtn: document.getElementById('menu-back-title-btn') as HTMLButtonElement,
+    menuSettingsBtn: document.getElementById('menu-settings-btn') as HTMLButtonElement,
 
     lobbyBgmDock: document.getElementById('lobby-bgm-dock') as HTMLElement,
     bgmToggleBtn: document.getElementById('bgm-toggle-btn') as HTMLButtonElement,
@@ -638,7 +899,42 @@ function bootstrap(): void {
     menuThemeName: document.getElementById('menu-theme-name') as HTMLElement,
     menuRerollThemeBtn: document.getElementById('menu-reroll-theme-btn') as HTMLButtonElement,
     pauseOverlay: document.getElementById('pause-overlay') as HTMLElement,
+    pauseSettingsBtn: document.getElementById('pause-settings-btn') as HTMLButtonElement,
+    pauseSettingsReadout: document.getElementById('pause-settings-readout') as HTMLElement,
     resultsOverlay: document.getElementById('results-overlay') as HTMLElement,
+
+    settingsOverlay: document.getElementById('settings-overlay') as HTMLElement,
+    settingsCloseXBtn: document.getElementById('settings-close-x-btn') as HTMLButtonElement,
+    settingsDoneBtn: document.getElementById('settings-done-btn') as HTMLButtonElement,
+    settingsResetBtn: document.getElementById('settings-reset-btn') as HTMLButtonElement,
+    sensProfileGroup: document.getElementById('sens-profile-group') as HTMLElement,
+    setSensLabel: document.getElementById('set-sens-label') as HTMLElement,
+    setSensSlider: document.getElementById('set-sens-slider') as HTMLInputElement,
+    setSensNumber: document.getElementById('set-sens-number') as HTMLInputElement,
+    setDpiInput: document.getElementById('set-dpi-input') as HTMLInputElement,
+    setCm360Val: document.getElementById('set-cm360-val') as HTMLElement,
+    setFovSlider: document.getElementById('set-fov-slider') as HTMLInputElement,
+    setFovVal: document.getElementById('set-fov-val') as HTMLElement,
+    setViewmodelToggle: document.getElementById('set-viewmodel-toggle') as HTMLInputElement,
+    crosshairPreviewBox: document.getElementById('crosshair-preview-box') as HTMLElement,
+    crosshairPreview: document.getElementById('crosshair-preview') as HTMLElement,
+    crosshairPreviewBgBtn: document.getElementById('crosshair-preview-bg-btn') as HTMLButtonElement,
+    crosshairStyleGroup: document.getElementById('crosshair-style-group') as HTMLElement,
+    setChSizeSlider: document.getElementById('set-ch-size-slider') as HTMLInputElement,
+    setChSizeVal: document.getElementById('set-ch-size-val') as HTMLElement,
+    setChThickSlider: document.getElementById('set-ch-thick-slider') as HTMLInputElement,
+    setChThickVal: document.getElementById('set-ch-thick-val') as HTMLElement,
+    setChGapSlider: document.getElementById('set-ch-gap-slider') as HTMLInputElement,
+    setChGapVal: document.getElementById('set-ch-gap-val') as HTMLElement,
+    setChColorInput: document.getElementById('set-ch-color-input') as HTMLInputElement,
+    setChOutlineToggle: document.getElementById('set-ch-outline-toggle') as HTMLInputElement,
+    setMusicSlider: document.getElementById('set-music-slider') as HTMLInputElement,
+    setMusicVal: document.getElementById('set-music-val') as HTMLElement,
+    setSfxSlider: document.getElementById('set-sfx-slider') as HTMLInputElement,
+    setSfxVal: document.getElementById('set-sfx-val') as HTMLElement,
+    setOffsetSlider: document.getElementById('set-offset-slider') as HTMLInputElement,
+    setOffsetVal: document.getElementById('set-offset-val') as HTMLElement,
+    setLobbyBgmToggle: document.getElementById('set-lobby-bgm-toggle') as HTMLInputElement,
 
     trackList: document.getElementById('builtin-track-list') as HTMLElement,
     audioDropzone: document.getElementById('audio-dropzone') as HTMLElement,
@@ -939,56 +1235,244 @@ function bootstrap(): void {
     }
   }
 
-  function syncSettingsUI(): void {
-    const pairs: Array<[string, string, number, (v: number) => string]> = [
-      ['menu-sens', 'pause-sens', settings.sensitivity, (v) => v.toFixed(2)],
-      ['menu-music', 'pause-music', settings.musicVolume, (v) => `${Math.round(v * 100)}%`],
-      ['menu-sfx', 'pause-sfx', settings.sfxVolume, (v) => `${Math.round(v * 100)}%`],
-      ['menu-offset', 'pause-offset', settings.audioOffsetMs, (v) => `${v > 0 ? '+' : ''}${Math.round(v)} ms`],
-    ];
+  let settingsOpen = false;
+  let activeSettingsTab: 'aim' | 'crosshair' | 'audio' = 'aim';
 
-    for (const [mPrefix, pPrefix, val, fmt] of pairs) {
-      for (const prefix of [mPrefix, pPrefix]) {
-        const slider = document.getElementById(`${prefix}-slider`) as HTMLInputElement | null;
-        const label = document.getElementById(`${prefix}-val`);
-        if (slider) slider.value = String(val);
-        if (label) label.textContent = fmt(val);
-      }
+  function setSettingsTab(tab: 'aim' | 'crosshair' | 'audio'): void {
+    activeSettingsTab = tab;
+    el.settingsOverlay.querySelectorAll<HTMLButtonElement>('.settings-tab').forEach((btn) => {
+      const active = btn.dataset.settingsTab === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    for (const id of ['aim', 'crosshair', 'audio'] as const) {
+      document.getElementById(`settings-pane-${id}`)?.classList.toggle('hidden', id !== tab);
     }
+  }
 
+  function openSettingsModal(tab?: 'aim' | 'crosshair' | 'audio'): void {
+    settingsOpen = true;
+    if (tab) setSettingsTab(tab);
+    syncSettingsUI();
+    el.settingsOverlay.classList.remove('hidden');
+  }
+
+  function closeSettingsModal(): void {
+    settingsOpen = false;
+    el.settingsOverlay.classList.add('hidden');
+  }
+
+  function syncSettingsUI(): void {
+    const profile = getSensitivityProfile(settings.sensitivityProfile);
+    settings.sensitivity = clampSensitivity(profile.id, settings.sensitivity);
+    const cm360 = computeCmPer360(profile.id, settings.sensitivity, settings.dpi);
+
+    // Aim tab
+    el.sensProfileGroup.querySelectorAll<HTMLButtonElement>('[data-sens-profile]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.sensProfile === profile.id);
+    });
+    el.setSensLabel.textContent = `${profile.label} 灵敏度`;
+    el.setSensSlider.min = String(profile.minSens);
+    el.setSensSlider.max = String(profile.maxSens);
+    el.setSensSlider.step = String(profile.step);
+    el.setSensSlider.value = String(settings.sensitivity);
+    el.setSensNumber.min = String(profile.minSens);
+    el.setSensNumber.max = String(profile.maxSens);
+    el.setSensNumber.step = String(profile.step);
+    el.setSensNumber.value = settings.sensitivity.toFixed(profile.decimals);
+    el.setDpiInput.value = String(settings.dpi);
+    el.setCm360Val.textContent = `${cm360.toFixed(1)} cm/360°`;
+
+    el.setFovSlider.value = String(settings.fov);
+    el.setFovVal.textContent = `${settings.fov}°`;
+    el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-fov]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.fov) === settings.fov);
+    });
+    el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-dpi]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.dpi) === settings.dpi);
+    });
+    el.setViewmodelToggle.checked = settings.showViewmodel;
+
+    // Crosshair tab & live HUD crosshair
+    el.crosshairStyleGroup.querySelectorAll<HTMLButtonElement>('[data-ch-style]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.chStyle === settings.crosshair.style);
+    });
+    el.setChSizeSlider.value = String(settings.crosshair.size);
+    el.setChSizeVal.textContent = `${settings.crosshair.size} px`;
+    el.setChThickSlider.value = String(settings.crosshair.thickness);
+    el.setChThickVal.textContent = `${settings.crosshair.thickness} px`;
+    el.setChGapSlider.value = String(settings.crosshair.gap);
+    el.setChGapVal.textContent = `${settings.crosshair.gap} px`;
+    el.setChColorInput.value = settings.crosshair.color;
+    el.setChOutlineToggle.checked = settings.crosshair.outline;
+    el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-ch-color]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.chColor?.toLowerCase() === settings.crosshair.color.toLowerCase());
+    });
+    const svgHtml = renderCrosshairSvg(settings.crosshair);
+    el.crosshair.innerHTML = svgHtml;
+    el.crosshairPreview.innerHTML = svgHtml;
+
+    // Audio tab
+    el.setMusicSlider.value = String(settings.musicVolume);
+    el.setMusicVal.textContent = `${Math.round(settings.musicVolume * 100)}%`;
+    el.setSfxSlider.value = String(settings.sfxVolume);
+    el.setSfxVal.textContent = `${Math.round(settings.sfxVolume * 100)}%`;
+    el.setOffsetSlider.value = String(settings.audioOffsetMs);
+    el.setOffsetVal.textContent = `${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)} ms`;
+    el.setLobbyBgmToggle.checked = !(lobbyBgm?.isMuted() ?? loadLobbyBgmMuted());
+
+    // HUD & Pause readout
     el.hudOffsetText.textContent = `偏移 ${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)}ms`;
-    el.hudSensText.textContent = `灵敏度 ${settings.sensitivity.toFixed(2)}`;
-    engine?.updateSettings({ ...settings });
+    el.hudSensText.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} · ${cm360.toFixed(1)}cm`;
+    el.pauseSettingsReadout.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} (${cm360.toFixed(1)} cm/360°) · FOV ${settings.fov}°`;
+
+    engine?.updateSettings({ ...settings, crosshair: { ...settings.crosshair } });
     lobbyBgm?.setVolume(settings.musicVolume);
     saveSettings(settings);
   }
 
-  function bindSliderPair(
-    menuId: string,
-    pauseId: string,
-    onChange: (value: number) => void,
-  ): void {
-    for (const id of [menuId, pauseId]) {
-      const input = document.getElementById(id) as HTMLInputElement | null;
-      input?.addEventListener('input', () => {
-        onChange(Number(input.value));
-        syncSettingsUI();
-      });
-    }
-  }
+  // Settings Modal wiring
+  el.settingsOverlay.querySelectorAll<HTMLButtonElement>('.settings-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.settingsTab as 'aim' | 'crosshair' | 'audio' | undefined;
+      if (tab) setSettingsTab(tab);
+    });
+  });
 
-  bindSliderPair('menu-sens-slider', 'pause-sens-slider', (v) => {
-    settings.sensitivity = clampNum(v, 0.2, 2.5, 1.0);
+  el.titleSettingsBtn.addEventListener('click', () => openSettingsModal());
+  el.menuSettingsBtn.addEventListener('click', () => openSettingsModal());
+  el.pauseSettingsBtn.addEventListener('click', () => openSettingsModal());
+  el.settingsCloseXBtn.addEventListener('click', () => closeSettingsModal());
+  el.settingsDoneBtn.addEventListener('click', () => closeSettingsModal());
+  el.settingsOverlay.addEventListener('click', (event) => {
+    if (event.target === el.settingsOverlay) closeSettingsModal();
   });
-  bindSliderPair('menu-music-slider', 'pause-music-slider', (v) => {
-    settings.musicVolume = clampNum(v, 0, 1, 0.72);
+
+  el.settingsResetBtn.addEventListener('click', () => {
+    const fresh = createDefaultSettings();
+    Object.assign(settings, fresh);
+    settings.crosshair = { ...fresh.crosshair };
+    if (lobbyBgm) {
+      lobbyBgm.setMuted(false);
+      saveLobbyBgmMuted(false);
+      if (screen === 'title' || screen === 'menu') lobbyBgm.unlockAndActivate();
+      syncBgmDockUI();
+    }
+    syncSettingsUI();
   });
-  bindSliderPair('menu-sfx-slider', 'pause-sfx-slider', (v) => {
-    settings.sfxVolume = clampNum(v, 0, 1, 0.9);
+
+  el.sensProfileGroup.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-sens-profile]');
+    const nextProfile = btn?.dataset.sensProfile as SensitivityProfileId | undefined;
+    if (!nextProfile || nextProfile === settings.sensitivityProfile) return;
+    settings.sensitivity = convertSensitivity(settings.sensitivityProfile, settings.sensitivity, nextProfile);
+    settings.sensitivityProfile = nextProfile;
+    syncSettingsUI();
   });
-  bindSliderPair('menu-offset-slider', 'pause-offset-slider', (v) => {
-    settings.audioOffsetMs = clampNum(v, -150, 150, 0);
+
+  el.setSensSlider.addEventListener('input', () => {
+    settings.sensitivity = clampSensitivity(settings.sensitivityProfile, Number(el.setSensSlider.value));
+    syncSettingsUI();
   });
+  el.setSensNumber.addEventListener('change', () => {
+    settings.sensitivity = clampSensitivity(settings.sensitivityProfile, Number(el.setSensNumber.value));
+    syncSettingsUI();
+  });
+  el.setDpiInput.addEventListener('change', () => {
+    settings.dpi = Math.round(clampNum(Number(el.setDpiInput.value), 200, 6400, 800));
+    syncSettingsUI();
+  });
+  el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-dpi]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      settings.dpi = Number(btn.dataset.dpi) || 800;
+      syncSettingsUI();
+    });
+  });
+
+  el.setFovSlider.addEventListener('input', () => {
+    settings.fov = Math.round(clampNum(Number(el.setFovSlider.value), 70, 120, 103));
+    syncSettingsUI();
+  });
+  el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-fov]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      settings.fov = Math.round(clampNum(Number(btn.dataset.fov), 70, 120, 103));
+      syncSettingsUI();
+    });
+  });
+
+  el.setViewmodelToggle.addEventListener('change', () => {
+    settings.showViewmodel = el.setViewmodelToggle.checked;
+    syncSettingsUI();
+  });
+
+  el.crosshairPreviewBgBtn.addEventListener('click', () => {
+    const isLight = el.crosshairPreviewBox.classList.toggle('light-bg');
+    el.crosshairPreviewBgBtn.textContent = isLight ? '切换深色背景' : '切换浅色背景';
+  });
+
+  el.crosshairStyleGroup.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-ch-style]');
+    const nextStyle = btn?.dataset.chStyle as CrosshairStyle | undefined;
+    if (!nextStyle) return;
+    settings.crosshair.style = nextStyle;
+    syncSettingsUI();
+  });
+  el.setChSizeSlider.addEventListener('input', () => {
+    settings.crosshair.size = Math.round(clampNum(Number(el.setChSizeSlider.value), 4, 24, 10));
+    syncSettingsUI();
+  });
+  el.setChThickSlider.addEventListener('input', () => {
+    settings.crosshair.thickness = Math.round(clampNum(Number(el.setChThickSlider.value), 1, 6, 2));
+    syncSettingsUI();
+  });
+  el.setChGapSlider.addEventListener('input', () => {
+    settings.crosshair.gap = Math.round(clampNum(Number(el.setChGapSlider.value), 0, 14, 3));
+    syncSettingsUI();
+  });
+  el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-ch-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.chColor && isValidHexColor(btn.dataset.chColor)) {
+        settings.crosshair.color = btn.dataset.chColor;
+        syncSettingsUI();
+      }
+    });
+  });
+  el.setChColorInput.addEventListener('input', () => {
+    if (isValidHexColor(el.setChColorInput.value)) {
+      settings.crosshair.color = el.setChColorInput.value;
+      syncSettingsUI();
+    }
+  });
+  el.setChOutlineToggle.addEventListener('change', () => {
+    settings.crosshair.outline = el.setChOutlineToggle.checked;
+    syncSettingsUI();
+  });
+
+  el.setMusicSlider.addEventListener('input', () => {
+    settings.musicVolume = clampNum(Number(el.setMusicSlider.value), 0, 1, 0.72);
+    syncSettingsUI();
+  });
+  el.setSfxSlider.addEventListener('input', () => {
+    settings.sfxVolume = clampNum(Number(el.setSfxSlider.value), 0, 1, 0.9);
+    syncSettingsUI();
+  });
+  el.setOffsetSlider.addEventListener('input', () => {
+    settings.audioOffsetMs = clampNum(Number(el.setOffsetSlider.value), -150, 150, 0);
+    syncSettingsUI();
+  });
+  el.setLobbyBgmToggle.addEventListener('change', () => {
+    ensureAudioAndEngine();
+    if (!lobbyBgm) return;
+    const muted = !el.setLobbyBgmToggle.checked;
+    lobbyBgm.setMuted(muted);
+    saveLobbyBgmMuted(muted);
+    if (!muted && (screen === 'title' || screen === 'menu')) {
+      lobbyBgm.unlockAndActivate();
+    }
+    window.setTimeout(syncBgmDockUI, 60);
+  });
+
+  setSettingsTab(activeSettingsTab);
   syncSettingsUI();
 
   function refreshTrackSelectionUI(): void {
@@ -1431,6 +1915,12 @@ function bootstrap(): void {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && settingsOpen) {
+      event.preventDefault();
+      closeSettingsModal();
+      return;
+    }
+    if (settingsOpen) return;
     if (event.key === 'Enter' && screen === 'title' && !isBusy) {
       const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
       if (activeTag !== 'BUTTON') {

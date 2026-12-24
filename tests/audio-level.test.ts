@@ -452,7 +452,16 @@ describe('内置测试曲', () => {
   } as AudioContext;
 
   it.each(BUILTIN_TRACKS)('$id 的立体声音频与单点谱面共享同一乐谱', async meta => {
-    expect(BUILTIN_TRACKS.map(track => track.id)).toEqual(['clear-pulse', 'breeze-rush']);
+    expect(BUILTIN_TRACKS.map(track => track.id)).toEqual([
+      'velvet-drift',
+      'neon-boulevard',
+      'clear-pulse',
+      'prism-bloom',
+      'breeze-rush',
+      'cyber-overdrive',
+      'starlight-sprint',
+      'hyper-break',
+    ]);
     const bundle = await generateBuiltinTrack(meta.id, context);
     expect(bundle.sourceMode).toBe('builtin');
     expect(bundle.audioBuffer.numberOfChannels).toBe(2);
@@ -464,22 +473,27 @@ describe('内置测试曲', () => {
     const melody = bundle.level.targets.filter(target => target.source === 'melody');
     const drums = bundle.level.targets.filter(target => target.source === 'drum');
     const beat = 60 / meta.bpm;
-    const expectedPhrase = [0, 1.5, 3.5, 4.5, 5, 5.5, 6, 6.5, 7.5, 12, 14.5, 15.5];
-    expect(melody).toHaveLength(72);
-    for (let phrase = 0; phrase < 6; phrase++) {
-      const notes = melody.slice(phrase * 12, (phrase + 1) * 12);
-      for (const [index, onset] of expectedPhrase.entries()) {
-        expect(notes[index].beatTime).toBeCloseTo((phrase * 16 + onset) * beat, 9);
+    expect(melody.length).toBeGreaterThanOrEqual(48);
+    expect(drums.length).toBeGreaterThanOrEqual(6);
+
+    if (meta.id === 'clear-pulse' || meta.id === 'breeze-rush') {
+      const expectedPhrase = [0, 1.5, 3.5, 4.5, 5, 5.5, 6, 6.5, 7.5, 12, 14.5, 15.5];
+      expect(melody).toHaveLength(72);
+      for (let phrase = 0; phrase < 6; phrase++) {
+        const notes = melody.slice(phrase * 12, (phrase + 1) * 12);
+        for (const [index, onset] of expectedPhrase.entries()) {
+          expect(notes[index].beatTime).toBeCloseTo((phrase * 16 + onset) * beat, 9);
+        }
+        expect(notes[1].noteDuration).toBeCloseTo(1.35 * beat, 9);
+        expect(notes[9].noteDuration).toBeCloseTo(1.45 * beat, 9);
+        expect(notes[1].noteDuration).toBeGreaterThanOrEqual(0.55);
+        expect(notes[0].noteDuration).toBeLessThan(0.20);
+        expect(notes[0].isAccent).toBe(true);
+        expect(notes[5].isAccent).toBe(true);
+        expect(notes.slice(3, 8).every(target => target.isRun)).toBe(true);
+        expect(drums.some(target => target.beatTime > (phrase * 16 + 8) * beat &&
+          target.beatTime < (phrase * 16 + 12) * beat && target.isAccent)).toBe(true);
       }
-      expect(notes[1].noteDuration).toBeCloseTo(1.35 * beat, 9);
-      expect(notes[9].noteDuration).toBeCloseTo(1.45 * beat, 9);
-      expect(notes[1].noteDuration).toBeGreaterThanOrEqual(0.55);
-      expect(notes[0].noteDuration).toBeLessThan(0.20);
-      expect(notes[0].isAccent).toBe(true);
-      expect(notes[5].isAccent).toBe(true);
-      expect(notes.slice(3, 8).every(target => target.isRun)).toBe(true);
-      expect(drums.some(target => target.beatTime > (phrase * 16 + 8) * beat &&
-        target.beatTime < (phrase * 16 + 12) * beat && target.isAccent)).toBe(true);
     }
 
     const left = bundle.audioBuffer.getChannelData(0);
@@ -492,8 +506,8 @@ describe('内置测试曲', () => {
     };
     expect(measureEnergy(meta.duration * 0.75, 4)).toBeGreaterThan(measureEnergy(0, 4));
     for (const target of bundle.level.targets) {
-      const halfBeats = 2 * target.beatTime / beat;
-      expect(halfBeats).toBeCloseTo(Math.round(halfBeats), 7);
+      const quarterBeats = (4 * target.beatTime) / beat;
+      expect(quarterBeats).toBeCloseTo(Math.round(quarterBeats), 7);
       expect(measureEnergy(target.beatTime, 0.06)).toBeGreaterThan(0.0001);
     }
   });

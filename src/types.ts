@@ -87,9 +87,27 @@ export interface NoteFlowImportResult {
   drumsAudioBytes?: ArrayBuffer;
 }
 
+export type SensitivityProfileId = 'noteshot' | 'valorant' | 'cs2' | 'apex' | 'ow2';
+export type CrosshairStyle = 'cross' | 'dot' | 'cross_dot' | 'ring';
+export type TrackDifficulty = 'warmup' | 'standard' | 'advanced' | 'speed';
+
+export interface CrosshairSettings {
+  style: CrosshairStyle;
+  size: number; // 4..24 px
+  thickness: number; // 1..6 px
+  gap: number; // 0..14 px
+  color: string; // hex color
+  outline: boolean;
+}
+
 export interface GameSettings {
-  sensitivity: number; // 0.2 .. 2.5, default 1.0
-  musicVolume: number; // 0 .. 1, default 0.7
+  sensitivityProfile: SensitivityProfileId;
+  sensitivity: number; // profile-specific value
+  dpi: number; // 200..6400, used for cm/360 display
+  fov: number; // horizontal FOV in degrees, 70..120
+  showViewmodel: boolean;
+  crosshair: CrosshairSettings;
+  musicVolume: number; // 0 .. 1, default 0.72
   sfxVolume: number; // 0 .. 1, default 0.9
   audioOffsetMs: number; // -150 .. 150, default 0
 }
@@ -157,6 +175,7 @@ export interface BuiltinTrackMeta {
   subtitle: string;
   bpm: number;
   duration: number;
+  difficulty: TrackDifficulty;
 }
 
 export interface LoadedSongBundle {

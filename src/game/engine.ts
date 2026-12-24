@@ -5,6 +5,7 @@ import type {
 import { ARENA_RADIUS, ARENA_WALL_RADIUS, arcPosition, buildArena, type ArenaHandle } from './arenaBuilder';
 import { pickRandomThemeCombo, type ArenaThemeCombo } from './arenaThemes';
 import { BULLSEYE_RATIO, GOOD_WINDOW_S, ScoringEngine } from './scoring';
+import { horizontalToVerticalFov, radiansPerMouseCount } from './sensitivity';
 import { SoundEngine } from './soundEngine';
 import { FirstPersonViewmodel } from './viewmodel';
 
@@ -162,6 +163,7 @@ export class GameEngine {
     this.arena = buildArena(this.scene, this.theme);
     this.renderer.toneMappingExposure = this.theme.palette.exposure;
     this.viewmodel.applyTheme(this.theme.palette.viewmodel);
+    this.viewmodel.root.visible = this.settings.showViewmodel;
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     container.appendChild(this.renderer.domElement);
     this.camera.add(this.viewmodel.root);
@@ -287,8 +289,14 @@ export class GameEngine {
 
   updateSettings(settings: GameSettings): void {
     if (this.disposed) return;
-    this.settings = { ...settings };
+    const prevFov = this.settings.fov;
+    this.settings = { ...settings, crosshair: { ...settings.crosshair } };
     this.sound.updateSettings(settings);
+    this.viewmodel.root.visible = this.settings.showViewmodel;
+    if (prevFov !== this.settings.fov) {
+      this.camera.fov = horizontalToVerticalFov(this.settings.fov, this.camera.aspect);
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   resize = (): void => {
@@ -297,9 +305,8 @@ export class GameEngine {
     const height = Math.max(1, this.container.clientHeight);
     this.renderer.setPixelRatio(Math.min(2, this.view.devicePixelRatio || 1));
     this.renderer.setSize(width, height, false);
-    // Retain the horizontal playfield when the container becomes narrow.
     this.camera.aspect = width / height;
-    this.camera.fov = Math.max(54, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(0.59) / this.camera.aspect)));
+    this.camera.fov = horizontalToVerticalFov(this.settings.fov, this.camera.aspect);
     this.camera.updateProjectionMatrix();
   };
 
@@ -364,7 +371,7 @@ export class GameEngine {
     if (!this.locked || this.screen !== 'playing') return;
     const dx = clamp(event.movementX, -120, 120);
     const dy = clamp(event.movementY, -120, 120);
-    const sensitivity = 0.0021 * this.settings.sensitivity;
+    const sensitivity = radiansPerMouseCount(this.settings.sensitivityProfile, this.settings.sensitivity);
     this.yaw = clamp(this.yaw + dx * sensitivity, -1.05, 1.05);
     this.pitch = clamp(this.pitch - dy * sensitivity, -0.52, 0.55);
     this.viewmodel.addLookDelta(dx, dy);
