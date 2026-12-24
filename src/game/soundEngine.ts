@@ -66,6 +66,22 @@ export class SoundEngine {
     this.beginPlayback();
   }
 
+  seekMusic(offsetSeconds: number, autoPlay: boolean): void {
+    this.detachSource();
+    if (!this.buffer) {
+      this.playhead = 0;
+      this.paused = !autoPlay;
+      return;
+    }
+    this.playhead = Math.min(this.buffer.duration, Math.max(0, offsetSeconds));
+    if (autoPlay) {
+      this.paused = false;
+      this.beginPlayback();
+    } else {
+      this.paused = true;
+    }
+  }
+
   pauseMusic(): void {
     if (!this.source) return;
     this.playhead = this.getRawMusicTime();

@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { sampleTrackPosition } from '../audio/randomPractice';
 import type {
-  GameScreen, GameSettings, HudSnapshot, JudgmentKind, LevelTarget, LoadedSongBundle, ResultsSummary, TimingCategory,
+  GameScreen, GameSettings, HudSnapshot, JudgmentKind, LevelTarget, LoadedSongBundle, PlayMode, ResultsSummary, TimingCategory,
 } from '../types';
 import { ARENA_RADIUS, ARENA_WALL_RADIUS, arcPosition, buildArena, type ArenaHandle } from './arenaBuilder';
 import { pickRandomThemeCombo, type ArenaThemeCombo } from './arenaThemes';
+import {
+  computeAutoAimPose,
+  partitionTargetsForSeek,
+  selectAutoAimTarget,
+  type AutoAimAnchor,
+} from './autoPreview';
 import { BULLSEYE_RATIO, GOOD_WINDOW_S, ScoringEngine } from './scoring';
 import { horizontalToVerticalFov, radiansPerMouseCount } from './sensitivity';
 import { SoundEngine } from './soundEngine';
@@ -130,6 +136,8 @@ export class GameEngine {
   private targets: LevelTarget[] = [];
   private nextTarget = 0;
   private screen: GameScreen = 'menu';
+  private playMode: PlayMode = 'manual';
+  private autoAnchor: AutoAimAnchor = { yaw: 0, pitch: 0, time: 0 };
   private settings: GameSettings;
   private frame = 0;
   private lastFrame: number | null = null;
@@ -229,6 +237,10 @@ export class GameEngine {
     return this.locked;
   }
 
+  getPlayMode(): PlayMode {
+    return this.playMode;
+  }
+
   loadSong(bundle: LoadedSongBundle, preserveLock = false): void {
     if (this.disposed) return;
     this.resetRun();
@@ -241,9 +253,9 @@ export class GameEngine {
     this.publishHud();
   }
 
-  start(): void {
+  start(mode: PlayMode = 'manual'): void {
     if (this.disposed || !this.bundle || this.screen === 'playing') return;
-    this.restart();
+    this.restart(mode);
   }
 
   pause(): void {
@@ -265,8 +277,10 @@ export class GameEngine {
     this.publishHud();
   }
 
-  restart(): void {
+  restart(mode?: PlayMode): void {
     if (this.disposed || !this.bundle) return;
+    if (mode !== undefined) this.playMode = mode;
+    if (this.playMode === 'auto_preview') this.releaseLock();
     this.resetRun();
     this.screen = 'playing';
     this.sound.startMusic();
@@ -275,9 +289,59 @@ export class GameEngine {
     this.publishHud();
   }
 
+  seek(targetSeconds: number): void {
+    if (this.disposed || !this.bundle || (this.screen !== 'playing' && this.screen !== 'paused')) return;
+    const duration = this.bundle.audioBuffer.duration;
+    const clampedTime = clamp(targetSeconds, 0, Math.max(0, duration - 0.05));
+    const wasPlaying = this.screen === 'playing';
+
+    this.isMouseDown = false;
+    this.scoring?.reset();
+    this.clearTargets();
+    this.audioOverrun = 0;
+    this.songTime = clampedTime;
+    this.lastRawTime = clampedTime;
+    this.lastAudioTime = this.audioCtx.currentTime;
+    this.shake = 0;
+    this.viewmodel.reset();
+
+    const { spawnNow, nextTargetIndex, anchor } = partitionTargetsForSeek(this.targets, clampedTime);
+    this.nextTarget = nextTargetIndex;
+    this.autoAnchor = anchor;
+
+    for (const target of spawnNow) {
+      this.spawn(target);
+      const active = this.active.get(target.id);
+      if (active && target.type === 'track' && clampedTime > target.beatTime) {
+        const step = target.trackTickInterval && target.trackTickInterval > 0 ? target.trackTickInterval : 0.25;
+        const skippedTicks = Math.floor((clampedTime - target.beatTime) / step) + 1;
+        active.nextTrackTick = target.beatTime + skippedTicks * step;
+        active.trackTickCount = skippedTicks;
+      }
+    }
+
+    this.sound.seekMusic(clampedTime, wasPlaying);
+
+    if (this.playMode === 'auto_preview') {
+      this.updateAutoAim(clampedTime, false);
+    }
+
+    for (const active of this.active.values()) {
+      active.group.visible = clampedTime >= active.target.spawnTime;
+      if (active.target.type === 'track') {
+        const pos = sampleTrackPosition(active.target, clampedTime);
+        moveOnWall(active.group, arcPosition(pos.yaw, pos.pitch, RADIUS));
+      }
+      this.updateHead(active, clampedTime);
+    }
+    this.updateGuides(clampedTime);
+    this.publishHud();
+  }
+
   stop(): void {
     if (this.disposed) return;
     this.screen = 'menu';
+    this.playMode = 'manual';
     this.resetRun();
     this.releaseLock();
     this.publishHud();
@@ -378,13 +442,13 @@ export class GameEngine {
     this.legacyRawRequest = false;
     if (!locked) {
       this.isMouseDown = false;
-      if (this.screen === 'playing') this.pause();
+      if (this.screen === 'playing' && this.playMode === 'manual') this.pause();
     }
     this.callbacks.onPointerLockChange(locked);
   };
 
   private onMouseMove = (event: MouseEvent): void => {
-    if (!this.locked || this.screen !== 'playing') return;
+    if (this.playMode === 'auto_preview' || !this.locked || this.screen !== 'playing') return;
     const dx = clamp(event.movementX, -120, 120);
     const dy = clamp(event.movementY, -120, 120);
     const sensitivity = radiansPerMouseCount(this.settings.sensitivityProfile, this.settings.sensitivity);
@@ -399,7 +463,7 @@ export class GameEngine {
   };
 
   private onMouseDown = (event: MouseEvent): void => {
-    if (event.button !== 0 || this.screen !== 'playing') return;
+    if (this.playMode === 'auto_preview' || event.button !== 0 || this.screen !== 'playing') return;
     if (!this.locked) {
       this.requestLock();
       return;
@@ -439,26 +503,7 @@ export class GameEngine {
     }
 
     if (hit) {
-      const { active, depth, isBullseye } = hit;
-      const { target } = active;
-      const { judgment, timing, deltaMs } = scoring.registerHit(target, time, isBullseye);
-      const targetPalette = this.theme.palette.targets;
-      const color = targetPalette[target.source];
-      const critical = judgment === 'crit_perfect';
-      this.viewmodel.triggerShot(color, critical ? 'crit' : target.isAccent ? 'accent' : 'normal');
-      this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.96 : 0.78);
-      this.burstAt(active.group.position, color, judgment);
-      if (target.noteDuration >= LONG_NOTE_S) this.addResonance(active.group.position, target.noteDuration);
-      if (this.bundle?.sourceMode === 'random_practice' || target.source === 'drum') {
-        this.sound.playDrumHit(judgment, target.velocity, target.isAccent);
-      } else {
-        this.sound.playMelodyHit(target.midiPitch, judgment, target.velocity, target.noteDuration, target.isAccent);
-      }
-      this.removeTarget(active);
-      this.callbacks.onHitFeedback({
-        kind: judgment, text: critical ? 'CRIT PERFECT' : judgment.toUpperCase(),
-        timing, deltaMs, isBullseye,
-      });
+      this.executeTargetHit(hit.active, hit.depth, time, hit.isBullseye);
     } else if (shield) {
       const targetPalette = this.theme.palette.targets;
       shield.active.shieldAt = time;
@@ -481,9 +526,59 @@ export class GameEngine {
     }
   };
 
+  private executeTargetHit(active: ActiveTarget, depth: number, hitTime: number, isBullseye: boolean): void {
+    const scoring = this.scoring;
+    if (!scoring) return;
+    const { target } = active;
+    const { judgment, timing, deltaMs } = scoring.registerHit(target, hitTime, isBullseye);
+    const targetPalette = this.theme.palette.targets;
+    const color = targetPalette[target.source];
+    const critical = judgment === 'crit_perfect';
+    this.viewmodel.triggerShot(color, critical ? 'crit' : target.isAccent ? 'accent' : 'normal');
+    this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.96 : 0.78);
+    this.burstAt(active.group.position, color, judgment);
+    if (target.noteDuration >= LONG_NOTE_S) this.addResonance(active.group.position, target.noteDuration);
+    if (this.bundle?.sourceMode === 'random_practice' || target.source === 'drum') {
+      this.sound.playDrumHit(judgment, target.velocity, target.isAccent);
+    } else {
+      this.sound.playMelodyHit(target.midiPitch, judgment, target.velocity, target.noteDuration, target.isAccent);
+    }
+    this.removeTarget(active);
+    this.callbacks.onHitFeedback({
+      kind: judgment, text: critical ? 'CRIT PERFECT' : judgment.toUpperCase(),
+      timing, deltaMs, isBullseye,
+    });
+  }
+
+  private updateAutoAim(time: number, emitLookSway: boolean): void {
+    const candidates: LevelTarget[] = [];
+    for (const active of this.active.values()) {
+      candidates.push(active.target);
+    }
+    if (this.nextTarget < this.targets.length) {
+      // Include a small lookahead of not-yet-spawned targets so the gun smoothly prepares for the next phrase
+      const limit = Math.min(this.targets.length, this.nextTarget + 4);
+      for (let i = this.nextTarget; i < limit; i++) {
+        candidates.push(this.targets[i]);
+      }
+    }
+    const focus = selectAutoAimTarget(candidates, time);
+    const pose = computeAutoAimPose(this.autoAnchor, focus, time);
+    const nextYaw = clamp(pose.yaw, -1.05, 1.05);
+    const nextPitch = clamp(pose.pitch, -0.52, 0.55);
+    if (emitLookSway) {
+      const dyaw = nextYaw - this.yaw;
+      const dpitch = nextPitch - this.pitch;
+      this.viewmodel.addLookDelta(clamp(dyaw * 260, -45, 45), clamp(-dpitch * 260, -45, 45));
+    }
+    this.yaw = nextYaw;
+    this.pitch = nextPitch;
+    arcPosition(this.yaw, this.pitch, 1, this.aim);
+  }
+
   private onBlur = (): void => {
     this.isMouseDown = false;
-    this.pause();
+    if (this.playMode === 'manual') this.pause();
   };
 
   private resetRun(): void {
@@ -497,6 +592,7 @@ export class GameEngine {
     this.songTime = 0;
     this.yaw = 0;
     this.pitch = 0;
+    this.autoAnchor = { yaw: 0, pitch: 0, time: 0 };
     this.shake = 0;
     this.aim.set(0, 0, -1);
     this.viewmodel.reset();
@@ -589,14 +685,33 @@ export class GameEngine {
     this.lastAudioTime = audioTime;
     const time = this.songTime = this.sound.getSongTime() + this.audioOverrun;
 
+    const isAuto = this.playMode === 'auto_preview';
+
     while (this.nextTarget < this.targets.length && this.targets[this.nextTarget].spawnTime <= time) {
       const target = this.targets[this.nextTarget++];
       if (target.type === 'track') {
         if (time <= target.endTime) this.spawn(target);
-      } else if (time > target.beatTime + GOOD_WINDOW_S) {
+      } else if (!isAuto && time > target.beatTime + GOOD_WINDOW_S) {
         this.miss(target);
       } else {
         this.spawn(target);
+      }
+    }
+
+    if (isAuto) {
+      this.updateAutoAim(time, true);
+      // Fire any tap targets whose beatTime has arrived, in chronological order
+      const dueTaps = Array.from(this.active.values())
+        .filter((active) => active.target.type === 'tap' && time >= active.target.beatTime)
+        .sort((a, b) => a.target.beatTime - b.target.beatTime);
+      for (const active of dueTaps) {
+        const { target, radius } = active;
+        this.yaw = clamp(target.yaw, -1.05, 1.05);
+        this.pitch = clamp(target.pitch, -0.52, 0.55);
+        arcPosition(this.yaw, this.pitch, 1, this.aim);
+        this.autoAnchor = { yaw: this.yaw, pitch: this.pitch, time: target.beatTime };
+        const depth = Math.max(0.5, active.group.position.length() - radius);
+        this.executeTargetHit(active, depth, target.beatTime, true);
       }
     }
 
@@ -608,23 +723,33 @@ export class GameEngine {
         moveOnWall(active.group, arcPosition(pos.yaw, pos.pitch, RADIUS));
 
         const center = active.group.position;
-        const projection = this.aim.dot(center);
+        const isActiveWindow = time >= target.beatTime && time <= target.endTime;
         let aimHits = false;
         let isBullseye = false;
-        let depth = RADIUS;
-        if (projection > 0) {
-          const perpSq = Math.max(0, center.lengthSq() - projection * projection);
-          const perpDist = Math.sqrt(perpSq);
-          const hitRadius = active.radius * 1.2;
-          if (perpDist <= hitRadius) {
-            aimHits = true;
-            isBullseye = perpDist <= hitRadius * BULLSEYE_RATIO;
-            depth = projection - Math.sqrt(Math.max(0, active.radius * active.radius - perpSq));
+        let depth = Math.max(0.5, center.length() - active.radius);
+
+        if (isAuto && isActiveWindow) {
+          this.yaw = clamp(pos.yaw, -1.05, 1.05);
+          this.pitch = clamp(pos.pitch, -0.52, 0.55);
+          arcPosition(this.yaw, this.pitch, 1, this.aim);
+          this.autoAnchor = { yaw: this.yaw, pitch: this.pitch, time };
+          aimHits = true;
+          isBullseye = true;
+        } else {
+          const projection = this.aim.dot(center);
+          if (projection > 0) {
+            const perpSq = Math.max(0, center.lengthSq() - projection * projection);
+            const perpDist = Math.sqrt(perpSq);
+            const hitRadius = active.radius * 1.2;
+            if (perpDist <= hitRadius) {
+              aimHits = true;
+              isBullseye = perpDist <= hitRadius * BULLSEYE_RATIO;
+              depth = projection - Math.sqrt(Math.max(0, active.radius * active.radius - perpSq));
+            }
           }
         }
 
-        const isActiveWindow = time >= target.beatTime && time <= target.endTime;
-        const isLocked = isActiveWindow && this.isMouseDown && aimHits;
+        const isLocked = isActiveWindow && (isAuto || (this.isMouseDown && aimHits));
         active.trackLocked = isLocked;
 
         const tickStep = target.trackTickInterval && target.trackTickInterval > 0 ? target.trackTickInterval : 0.25;
@@ -985,6 +1110,7 @@ export class GameEngine {
       comboTier: this.scoring?.getComboTier() ?? 0,
       activeSource: closest?.target.source ?? this.targets[this.nextTarget]?.source ?? 'melody',
       energyLevel: section?.energyLevel ?? 'low',
+      playMode: this.playMode,
     });
   }
 

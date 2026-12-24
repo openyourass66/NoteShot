@@ -1,4 +1,5 @@
 export type SourceMode = 'builtin' | 'auto' | 'noteflow_hybrid' | 'random_practice';
+export type PlayMode = 'manual' | 'auto_preview';
 export type TargetMode = 'tap' | 'track';
 export type TargetSource = 'melody' | 'drum';
 export type JudgmentKind = 'crit_perfect' | 'perfect' | 'great' | 'good' | 'early_shield' | 'miss';
@@ -182,6 +183,7 @@ export interface HudSnapshot {
   comboTier: 0 | 1 | 2 | 3;
   energyLevel: EnergyLevel;
   activeSource: TargetSource;
+  playMode: PlayMode;
 }
 
 export type GameScreen = 'menu' | 'playing' | 'paused' | 'results';

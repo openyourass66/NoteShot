@@ -31,6 +31,7 @@ import type {
   JudgmentKind,
   LoadedSongBundle,
   NoteFlowImportResult,
+  PlayMode,
   PracticeBpm,
   PracticeDurationSec,
   PracticePresetId,
@@ -238,7 +239,7 @@ function clampNum(value: unknown, min: number, max: number, fallback: number): n
 
 const BASE_DOC_TITLE = 'NoteShot · 3D 音律射击靶场';
 
-type AppScreen = 'title' | 'practice' | GameScreen;
+type AppScreen = 'title' | 'practice' | 'preview_done' | GameScreen;
 
 const SOURCE_BADGE_LABELS: Record<TargetSource, string> = {
   melody: '主旋律 · Melody',
@@ -261,9 +262,19 @@ function renderAppShell(): HTMLElement {
 
     <!-- Playing HUD -->
     <div id="hud-layer" class="hud-layer hidden">
+      <div id="hud-preview-badge" class="hud-preview-badge hidden">
+        <span class="hud-preview-dot" aria-hidden="true"></span>
+        <span>AUTO PREVIEW · 自动开枪预览</span>
+      </div>
+
       <div class="hud-top-center">
-        <div class="hud-progress-bar">
+        <div id="hud-progress-bar" class="hud-progress-bar" role="slider" aria-label="曲目进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="hud-progress-fill" class="hud-progress-fill"></div>
+          <div id="hud-progress-thumb" class="hud-progress-thumb"></div>
+        </div>
+        <div id="hud-preview-time-row" class="hud-preview-time-row hidden">
+          <span id="hud-preview-time" class="hud-preview-time">0:00 / 0:00</span>
+          <span class="hud-preview-seek-hint">拖动或点击进度条跳段 · ←/→ ±5s · 空格暂停</span>
         </div>
         <div class="hud-metrics-row">
           <div id="hud-score" class="hud-score">0</div>
@@ -272,7 +283,12 @@ function renderAppShell(): HTMLElement {
         </div>
       </div>
 
-      <div class="hud-top-right">Esc 暂停</div>
+      <div id="hud-esc-hint" class="hud-top-right">Esc 暂停</div>
+      <div id="hud-preview-controls" class="hud-preview-controls hidden">
+        <button id="hud-preview-toggle-btn" type="button" class="hud-preview-btn">暂停</button>
+        <button id="hud-preview-play-btn" type="button" class="hud-preview-btn primary">亲自挑战</button>
+        <button id="hud-preview-exit-btn" type="button" class="hud-preview-btn">退出预览</button>
+      </div>
       <div id="hud-theme-toast" class="hud-theme-toast" aria-live="polite">
         <span id="hud-theme-toast-swatch" class="theme-swatch"></span>
         <span id="hud-theme-toast-text"></span>
@@ -508,7 +524,10 @@ function renderAppShell(): HTMLElement {
 
         <div class="action-footer">
           <div class="pc-tip">左键踩拍点射 · Esc 暂停可随时返回切换模式 · Enter 立即开打</div>
-          <button id="practice-start-btn" type="button" class="btn-primary">开始练枪</button>
+          <div class="action-footer-buttons">
+            <button id="practice-preview-btn" type="button" class="btn-secondary btn-preview">自动预览</button>
+            <button id="practice-start-btn" type="button" class="btn-primary">开始练枪</button>
+          </div>
         </div>
       </div>
     </div>
@@ -609,7 +628,10 @@ function renderAppShell(): HTMLElement {
 
         <div class="action-footer">
           <div class="pc-tip">缩圈进窗后左键点射 · 瞄准发光靶心触发 CRIT PERFECT · Esc 暂停解锁鼠标</div>
-          <button id="start-game-btn" type="button" class="btn-primary">开始游戏</button>
+          <div class="action-footer-buttons">
+            <button id="preview-game-btn" type="button" class="btn-secondary btn-preview">自动预览</button>
+            <button id="start-game-btn" type="button" class="btn-primary">开始游戏</button>
+          </div>
         </div>
       </div>
     </div>
@@ -684,7 +706,48 @@ function renderAppShell(): HTMLElement {
           </button>
         </div>
 
-        <div class="pause-footer-hint">点击「继续游戏」重新锁定鼠标</div>
+        <div class="pause-footer-hint" id="pause-footer-hint">点击「继续游戏」重新锁定鼠标</div>
+      </div>
+    </div>
+
+    <!-- Auto Preview Complete Overlay -->
+    <div id="preview-complete-overlay" class="overlay-layer pause-overlay hidden">
+      <div class="panel-card pause-card preview-done-card">
+        <div class="pause-accent-bar" aria-hidden="true"></div>
+        <div class="pause-header">
+          <div class="pause-eyebrow preview-eyebrow">
+            <span class="pause-dot preview-dot" aria-hidden="true"></span>
+            <span>AUTO PREVIEW · 自动预览结束</span>
+          </div>
+          <div id="preview-done-title" class="pause-track-title">—</div>
+          <div id="preview-done-subtitle" class="pause-subtitle">节奏演示已完成，可亲自上场挑战</div>
+        </div>
+
+        <div class="pause-action-stack">
+          <button id="preview-done-play-btn" type="button" class="btn-pause-resume">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M7 5.5v13l11-6.5-11-6.5z" />
+            </svg>
+            <span>亲自挑战</span>
+          </button>
+
+          <div class="pause-action-row">
+            <button id="preview-done-replay-btn" type="button" class="btn-pause-tile">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="pause-tile-main">再看一遍</span>
+            </button>
+
+            <button id="preview-done-menu-btn" type="button" class="btn-pause-tile">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="preview-done-menu-label" class="pause-tile-main">返回选曲大厅</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -964,6 +1027,10 @@ function bootstrap(): void {
   let importedNoteFlow: NoteFlowImportResult | null = null;
   let importedNoteFlowLabel = '';
   let currentBundle: LoadedSongBundle | null = null;
+  let activePlayMode: PlayMode = 'manual';
+  let previewInlinePaused = false;
+  let lastHudSongTime = 0;
+  let lastHudDuration = 0;
   let isBusy = false;
 
   let audioCtx: AudioContext | null = null;
@@ -974,7 +1041,17 @@ function bootstrap(): void {
   const el = {
     stage: document.getElementById('stage-viewport') as HTMLElement,
     hudLayer: document.getElementById('hud-layer') as HTMLElement,
+    hudPreviewBadge: document.getElementById('hud-preview-badge') as HTMLElement,
+    hudProgressBar: document.getElementById('hud-progress-bar') as HTMLElement,
     hudProgressFill: document.getElementById('hud-progress-fill') as HTMLElement,
+    hudProgressThumb: document.getElementById('hud-progress-thumb') as HTMLElement,
+    hudPreviewTimeRow: document.getElementById('hud-preview-time-row') as HTMLElement,
+    hudPreviewTime: document.getElementById('hud-preview-time') as HTMLElement,
+    hudEscHint: document.getElementById('hud-esc-hint') as HTMLElement,
+    hudPreviewControls: document.getElementById('hud-preview-controls') as HTMLElement,
+    hudPreviewToggleBtn: document.getElementById('hud-preview-toggle-btn') as HTMLButtonElement,
+    hudPreviewPlayBtn: document.getElementById('hud-preview-play-btn') as HTMLButtonElement,
+    hudPreviewExitBtn: document.getElementById('hud-preview-exit-btn') as HTMLButtonElement,
     hudScore: document.getElementById('hud-score') as HTMLElement,
     hudModeBadge: document.getElementById('hud-mode-badge') as HTMLElement,
     hudCombo: document.getElementById('hud-combo') as HTMLElement,
@@ -1011,10 +1088,19 @@ function bootstrap(): void {
     practiceThemeSwatch: document.getElementById('practice-theme-swatch') as HTMLElement,
     practiceThemeName: document.getElementById('practice-theme-name') as HTMLElement,
     practiceRerollThemeBtn: document.getElementById('practice-reroll-theme-btn') as HTMLButtonElement,
+    practicePreviewBtn: document.getElementById('practice-preview-btn') as HTMLButtonElement,
     practiceStartBtn: document.getElementById('practice-start-btn') as HTMLButtonElement,
     pauseOverlay: document.getElementById('pause-overlay') as HTMLElement,
+    pauseFooterHint: document.getElementById('pause-footer-hint') as HTMLElement,
     pauseSettingsBtn: document.getElementById('pause-settings-btn') as HTMLButtonElement,
     pauseSettingsReadout: document.getElementById('pause-settings-readout') as HTMLElement,
+    previewCompleteOverlay: document.getElementById('preview-complete-overlay') as HTMLElement,
+    previewDoneTitle: document.getElementById('preview-done-title') as HTMLElement,
+    previewDoneSubtitle: document.getElementById('preview-done-subtitle') as HTMLElement,
+    previewDonePlayBtn: document.getElementById('preview-done-play-btn') as HTMLButtonElement,
+    previewDoneReplayBtn: document.getElementById('preview-done-replay-btn') as HTMLButtonElement,
+    previewDoneMenuBtn: document.getElementById('preview-done-menu-btn') as HTMLButtonElement,
+    previewDoneMenuLabel: document.getElementById('preview-done-menu-label') as HTMLElement,
     resultsOverlay: document.getElementById('results-overlay') as HTMLElement,
 
     settingsOverlay: document.getElementById('settings-overlay') as HTMLElement,
@@ -1067,6 +1153,7 @@ function bootstrap(): void {
     menuStatusText: document.getElementById('menu-status-text') as HTMLElement,
     menuProgressWrap: document.getElementById('menu-progress-wrap') as HTMLElement,
     menuProgressFill: document.getElementById('menu-progress-fill') as HTMLElement,
+    previewGameBtn: document.getElementById('preview-game-btn') as HTMLButtonElement,
     startGameBtn: document.getElementById('start-game-btn') as HTMLButtonElement,
 
     pauseTrackTitle: document.getElementById('pause-track-title') as HTMLElement,
@@ -1256,15 +1343,24 @@ function bootstrap(): void {
 
   function syncPracticeUI(): void {
     const isPractice = currentBundle?.sourceMode === 'random_practice';
+    const isPreview = activePlayMode === 'auto_preview';
 
     el.pauseTrackTitle.textContent = currentBundle?.title ?? '对局已暂停';
-    el.pauseSubtitle.textContent = isPractice
-      ? '节奏已定格，可打开设置中心或返回切换练枪模式'
-      : '节奏已定格，可调整设置或直接继续';
+    el.pauseSubtitle.textContent = isPreview
+      ? '自动预览已暂停，可调整音量/偏移后继续观看'
+      : isPractice
+        ? '节奏已定格，可打开设置中心或返回切换练枪模式'
+        : '节奏已定格，可调整设置或直接继续';
 
-    el.pauseRestartLabel.textContent = '重新开始';
+    el.pauseResumeBtn.querySelector('span')!.textContent = isPreview ? '继续预览' : '继续游戏';
+    el.pauseFooterHint.textContent = isPreview
+      ? '自动预览模式无需锁定鼠标，可直接拖动顶部进度条跳段'
+      : '点击「继续游戏」重新锁定鼠标';
+
+    el.pauseRestartLabel.textContent = isPreview ? '重看预览' : '重新开始';
     el.pauseRestartBtn.classList.remove('btn-accent-outline');
     el.pauseMenuLabel.textContent = isPractice ? '返回练枪配置' : '返回选曲大厅';
+    el.previewDoneMenuLabel.textContent = isPractice ? '返回练枪配置' : '返回选曲大厅';
     el.resultsMenuBtn.textContent = isPractice ? '返回练枪配置' : '换一首歌';
     el.resultsRetryBtn.textContent = isPractice ? '再来一局' : '再打一次';
 
@@ -1296,12 +1392,23 @@ function bootstrap(): void {
 
   syncPracticeUI();
 
+  function syncPreviewHudUI(): void {
+    const isPreview = activePlayMode === 'auto_preview';
+    el.hudLayer.classList.toggle('is-auto-preview', isPreview);
+    el.hudPreviewBadge.classList.toggle('hidden', !isPreview);
+    el.hudPreviewTimeRow.classList.toggle('hidden', !isPreview);
+    el.hudPreviewControls.classList.toggle('hidden', !isPreview);
+    el.hudEscHint.classList.toggle('hidden', isPreview);
+    el.hudPreviewToggleBtn.textContent = previewInlinePaused ? '继续' : '暂停';
+  }
+
   function setScreen(next: AppScreen): void {
     screen = next;
     el.titleOverlay.classList.toggle('hidden', next !== 'title');
     el.practiceSetupOverlay.classList.toggle('hidden', next !== 'practice');
     el.menuOverlay.classList.toggle('hidden', next !== 'menu');
     el.pauseOverlay.classList.toggle('hidden', next !== 'paused');
+    el.previewCompleteOverlay.classList.toggle('hidden', next !== 'preview_done');
     el.resultsOverlay.classList.toggle('hidden', next !== 'results');
     el.hudLayer.classList.toggle('hidden', next !== 'playing');
 
@@ -1310,20 +1417,28 @@ function bootstrap(): void {
     el.titleRerollThemeBtn.classList.toggle('hidden', next !== 'title');
 
     if (inLobby) {
+      activePlayMode = 'manual';
+      previewInlinePaused = false;
+      syncPreviewHudUI();
       lobbyBgm?.activate();
       syncBgmDockUI();
     } else {
       lobbyBgm?.fadeOut(0.25);
     }
 
-    if (next === 'practice' || next === 'paused' || next === 'results') {
+    if (next === 'practice' || next === 'paused' || next === 'results' || next === 'preview_done') {
       syncPracticeUI();
     }
 
     if (next === 'playing' && currentBundle) {
-      document.title = `▶ ${currentBundle.title} · NoteShot`;
+      syncPreviewHudUI();
+      document.title = activePlayMode === 'auto_preview'
+        ? `▶ [自动预览] ${currentBundle.title} · NoteShot`
+        : `▶ ${currentBundle.title} · NoteShot`;
     } else if (next === 'paused') {
       document.title = '❚❚ 已暂停 · NoteShot';
+    } else if (next === 'preview_done') {
+      document.title = '预览结束 · NoteShot';
     } else if (next === 'results') {
       document.title = '结算 · NoteShot';
     } else {
@@ -1759,8 +1874,13 @@ function bootstrap(): void {
   }
 
   function handleHudUpdate(hud: HudSnapshot): void {
+    lastHudSongTime = hud.songTime;
+    lastHudDuration = hud.duration;
     const pct = hud.duration > 0 ? Math.min(100, Math.max(0, (hud.songTime / hud.duration) * 100)) : 0;
     el.hudProgressFill.style.width = `${pct.toFixed(2)}%`;
+    el.hudProgressThumb.style.left = `${pct.toFixed(2)}%`;
+    el.hudProgressBar.setAttribute('aria-valuenow', String(Math.round(pct)));
+    el.hudPreviewTime.textContent = `${formatMinSec(hud.songTime)} / ${formatMinSec(hud.duration)}`;
     el.hudScore.textContent = Math.round(hud.score).toLocaleString('zh-CN');
     el.hudCombo.textContent = `${hud.combo}x`;
     el.hudCombo.className = `hud-combo tier-${hud.comboTier}`;
@@ -1830,12 +1950,12 @@ function bootstrap(): void {
   }
 
   function syncLockPrompt(): void {
-    const needsLock = screen === 'playing' && !(engine?.isLocked() ?? false);
+    const needsLock = screen === 'playing' && activePlayMode === 'manual' && !(engine?.isLocked() ?? false);
     el.hudLockPrompt.classList.toggle('hidden', !needsLock);
   }
 
   function handlePointerLockChange(locked: boolean): void {
-    if (!locked && screen === 'playing') {
+    if (!locked && screen === 'playing' && activePlayMode === 'manual') {
       engine?.pause();
       setScreen('paused');
     }
@@ -1845,6 +1965,16 @@ function bootstrap(): void {
   function handleSongComplete(results: ResultsSummary): void {
     if (document.pointerLockElement) {
       document.exitPointerLock();
+    }
+    if (activePlayMode === 'auto_preview') {
+      previewInlinePaused = false;
+      el.previewDoneTitle.textContent = results.title;
+      const targetCount = currentBundle?.level.targets.length ?? results.hits;
+      const bpm = Math.round(currentBundle?.level.bpm ?? 0);
+      const bpmLabel = bpm > 0 ? ` · ${bpm} BPM` : '';
+      el.previewDoneSubtitle.textContent = `${SOURCE_LABELS[results.sourceMode]}${bpmLabel} · 共 ${targetCount} 个靶点 · 节奏演示完成`;
+      setScreen('preview_done');
+      return;
     }
     el.resultsTitle.textContent = results.title;
     el.resultsSubtitle.textContent = `${SOURCE_LABELS[results.sourceMode]} · CRIT ${results.critPerfects} · PERFECT ${results.perfects} · GREAT ${results.greats} · GOOD ${results.goods} · MISS ${results.misses}`;
@@ -1929,31 +2059,35 @@ function bootstrap(): void {
     return generateBuiltinTrack(selectedBuiltinId, ctx);
   }
 
-  async function launchRandomPractice(rerollTheme = true): Promise<void> {
+  async function launchRandomPractice(rerollTheme = true, mode: PlayMode = 'manual'): Promise<void> {
     if (isBusy) return;
     isBusy = true;
     el.startGameBtn.disabled = true;
+    el.previewGameBtn.disabled = true;
     el.titleQuickplayBtn.disabled = true;
     el.practiceStartBtn.disabled = true;
+    el.practicePreviewBtn.disabled = true;
     el.pauseRestartBtn.disabled = true;
     el.resultsRetryBtn.disabled = true;
 
     try {
       const { ctx, eng } = ensureAudioAndEngine();
       // Request pointer lock synchronously inside the user click gesture before async audio synthesis
-      eng.requestLock();
+      if (mode === 'manual') eng.requestLock();
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
       const bundle = await generateRandomPracticeTrack({ ...practiceConfig }, ctx);
       currentBundle = bundle;
+      activePlayMode = mode;
+      previewInlinePaused = false;
       prepareMatchTheme(eng, rerollTheme);
-      eng.loadSong(bundle, true);
+      eng.loadSong(bundle, mode === 'manual');
       showStatus('hidden');
       syncPracticeUI();
       setScreen('playing');
-      eng.start();
-      if (!eng.isLocked()) eng.requestLock();
+      eng.start(mode);
+      if (mode === 'manual' && !eng.isLocked()) eng.requestLock();
       syncLockPrompt();
     } catch (err) {
       const message = err instanceof Error ? err.message : '随机练枪关卡生成失败，请重试。';
@@ -1962,34 +2096,39 @@ function bootstrap(): void {
     } finally {
       isBusy = false;
       el.startGameBtn.disabled = false;
+      el.previewGameBtn.disabled = false;
       el.titleQuickplayBtn.disabled = false;
       el.practiceStartBtn.disabled = false;
+      el.practicePreviewBtn.disabled = false;
       el.pauseRestartBtn.disabled = false;
       el.resultsRetryBtn.disabled = false;
     }
   }
 
-  async function launchSelectedSong(): Promise<void> {
+  async function launchSelectedSong(mode: PlayMode = 'manual'): Promise<void> {
     if (isBusy) return;
     isBusy = true;
     el.startGameBtn.disabled = true;
+    el.previewGameBtn.disabled = true;
     el.titleQuickplayBtn.disabled = true;
 
     try {
       const { ctx, eng } = ensureAudioAndEngine();
-      eng.requestLock();
+      if (mode === 'manual') eng.requestLock();
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
       const bundle = await prepareSelectedSong(ctx);
       currentBundle = bundle;
+      activePlayMode = mode;
+      previewInlinePaused = false;
       prepareMatchTheme(eng, true);
-      eng.loadSong(bundle, true);
+      eng.loadSong(bundle, mode === 'manual');
       showStatus('hidden');
       syncPracticeUI();
       setScreen('playing');
-      eng.start();
-      if (!eng.isLocked()) eng.requestLock();
+      eng.start(mode);
+      if (mode === 'manual' && !eng.isLocked()) eng.requestLock();
       syncLockPrompt();
     } catch (err) {
       const message = err instanceof Error ? err.message : '音频加载或解析失败，请更换文件重试。';
@@ -1998,9 +2137,101 @@ function bootstrap(): void {
     } finally {
       isBusy = false;
       el.startGameBtn.disabled = false;
+      el.previewGameBtn.disabled = false;
       el.titleQuickplayBtn.disabled = false;
     }
   }
+
+  async function startLoadedBundle(mode: PlayMode, rerollTheme: boolean): Promise<void> {
+    if (!currentBundle) {
+      setScreen('menu');
+      return;
+    }
+    const { ctx, eng } = ensureAudioAndEngine();
+    if (mode === 'manual') eng.requestLock();
+    if (ctx.state === 'suspended') await ctx.resume();
+    activePlayMode = mode;
+    previewInlinePaused = false;
+    prepareMatchTheme(eng, rerollTheme);
+    eng.loadSong(currentBundle, mode === 'manual');
+    syncPracticeUI();
+    setScreen('playing');
+    eng.start(mode);
+    if (mode === 'manual' && !eng.isLocked()) eng.requestLock();
+    syncLockPrompt();
+  }
+
+  function seekPreviewByClientX(clientX: number): void {
+    if (activePlayMode !== 'auto_preview' || !engine || lastHudDuration <= 0) return;
+    const rect = el.hudProgressBar.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    engine.seek(ratio * lastHudDuration);
+  }
+
+  let isScrubbingProgress = false;
+  el.hudProgressBar.addEventListener('pointerdown', (event) => {
+    if (activePlayMode !== 'auto_preview' || screen !== 'playing') return;
+    event.preventDefault();
+    isScrubbingProgress = true;
+    el.hudProgressBar.setPointerCapture(event.pointerId);
+    el.hudProgressBar.classList.add('scrubbing');
+    seekPreviewByClientX(event.clientX);
+  });
+  el.hudProgressBar.addEventListener('pointermove', (event) => {
+    if (!isScrubbingProgress) return;
+    seekPreviewByClientX(event.clientX);
+  });
+  const endProgressScrub = (event: PointerEvent): void => {
+    if (!isScrubbingProgress) return;
+    isScrubbingProgress = false;
+    el.hudProgressBar.classList.remove('scrubbing');
+    if (el.hudProgressBar.hasPointerCapture(event.pointerId)) {
+      el.hudProgressBar.releasePointerCapture(event.pointerId);
+    }
+  };
+  el.hudProgressBar.addEventListener('pointerup', endProgressScrub);
+  el.hudProgressBar.addEventListener('pointercancel', endProgressScrub);
+
+  function toggleInlinePreviewPause(): void {
+    if (activePlayMode !== 'auto_preview' || screen !== 'playing' || !engine) return;
+    if (previewInlinePaused) {
+      previewInlinePaused = false;
+      engine.resume();
+    } else {
+      previewInlinePaused = true;
+      engine.pause();
+    }
+    syncPreviewHudUI();
+  }
+
+  el.hudPreviewToggleBtn.addEventListener('click', () => {
+    toggleInlinePreviewPause();
+  });
+
+  el.hudPreviewPlayBtn.addEventListener('click', () => {
+    void startLoadedBundle('manual', false);
+  });
+
+  el.hudPreviewExitBtn.addEventListener('click', () => {
+    const isPractice = currentBundle?.sourceMode === 'random_practice';
+    engine?.stop();
+    setScreen(isPractice ? 'practice' : 'menu');
+  });
+
+  el.previewDonePlayBtn.addEventListener('click', () => {
+    void startLoadedBundle('manual', false);
+  });
+
+  el.previewDoneReplayBtn.addEventListener('click', () => {
+    void startLoadedBundle('auto_preview', false);
+  });
+
+  el.previewDoneMenuBtn.addEventListener('click', () => {
+    const isPractice = currentBundle?.sourceMode === 'random_practice';
+    engine?.stop();
+    setScreen(isPractice ? 'practice' : 'menu');
+  });
 
   el.titleEnterBtn.addEventListener('click', () => {
     setScreen('menu');
@@ -2015,7 +2246,11 @@ function bootstrap(): void {
   });
 
   el.practiceStartBtn.addEventListener('click', () => {
-    void launchRandomPractice(true);
+    void launchRandomPractice(true, 'manual');
+  });
+
+  el.practicePreviewBtn.addEventListener('click', () => {
+    void launchRandomPractice(true, 'auto_preview');
   });
 
   el.practiceRerollThemeBtn.addEventListener('click', () => {
@@ -2077,7 +2312,11 @@ function bootstrap(): void {
   });
 
   el.startGameBtn.addEventListener('click', () => {
-    void launchSelectedSong();
+    void launchSelectedSong('manual');
+  });
+
+  el.previewGameBtn.addEventListener('click', () => {
+    void launchSelectedSong('auto_preview');
   });
 
   window.addEventListener('keydown', (event) => {
@@ -2087,13 +2326,31 @@ function bootstrap(): void {
       return;
     }
     if (settingsOpen) return;
+    if (screen === 'playing' && activePlayMode === 'auto_preview') {
+      if (event.code === 'Space') {
+        event.preventDefault();
+        toggleInlinePreviewPause();
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        engine?.seek(lastHudSongTime - 5);
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        engine?.seek(lastHudSongTime + 5);
+        return;
+      }
+    }
     if (event.key === 'Enter' && screen === 'practice' && !isBusy) {
       const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
       if (activeTag !== 'BUTTON') {
         event.preventDefault();
-        void launchRandomPractice(true);
+        void launchRandomPractice(true, 'manual');
       }
     } else if (event.key === 'Escape' && screen === 'playing') {
+      previewInlinePaused = false;
       engine?.pause();
       setScreen('paused');
     } else if (event.key === 'Escape' && (screen === 'menu' || screen === 'practice')) {
@@ -2103,25 +2360,29 @@ function bootstrap(): void {
 
   el.pauseResumeBtn.addEventListener('click', async () => {
     const { ctx, eng } = ensureAudioAndEngine();
-    eng.requestLock();
+    const isPreview = activePlayMode === 'auto_preview';
+    if (!isPreview) eng.requestLock();
     if (ctx.state === 'suspended') await ctx.resume();
+    previewInlinePaused = false;
     setScreen('playing');
     eng.resume();
-    if (!eng.isLocked()) eng.requestLock();
+    if (!isPreview && !eng.isLocked()) eng.requestLock();
     syncLockPrompt();
   });
 
   el.pauseRestartBtn.addEventListener('click', async () => {
-    if (currentBundle?.sourceMode === 'random_practice') {
-      await launchRandomPractice(false);
+    const isPreview = activePlayMode === 'auto_preview';
+    if (currentBundle?.sourceMode === 'random_practice' && !isPreview) {
+      await launchRandomPractice(false, 'manual');
       return;
     }
     const { ctx, eng } = ensureAudioAndEngine();
-    eng.requestLock();
+    if (!isPreview) eng.requestLock();
     if (ctx.state === 'suspended') await ctx.resume();
+    previewInlinePaused = false;
     setScreen('playing');
-    eng.restart();
-    if (!eng.isLocked()) eng.requestLock();
+    eng.restart(activePlayMode);
+    if (!isPreview && !eng.isLocked()) eng.requestLock();
     syncLockPrompt();
   });
 
