@@ -239,7 +239,7 @@ function clampNum(value: unknown, min: number, max: number, fallback: number): n
 
 const BASE_DOC_TITLE = 'NoteShot · 3D 音律射击靶场';
 
-type AppScreen = 'title' | GameScreen;
+type AppScreen = 'title' | 'practice' | GameScreen;
 
 const SOURCE_BADGE_LABELS: Record<TargetSource, string> = {
   melody: '主旋律 · Melody',
@@ -463,6 +463,100 @@ function renderAppShell(): HTMLElement {
           <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
+    </div>
+
+    <!-- Quick Play / Random Practice Setup Overlay -->
+    <div id="practice-setup-overlay" class="overlay-layer hidden">
+      <div class="panel-card practice-setup-card">
+        <div class="brand-header">
+          <div>
+            <div class="brand-title-row">
+              <button id="practice-back-title-btn" type="button" class="btn-back-title" aria-label="返回开始界面">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>标题</span>
+              </button>
+              <div class="brand-title">
+                随机节奏练枪
+                <span class="brand-badge">快速开打</span>
+              </div>
+            </div>
+            <p class="brand-subtitle">选择练枪模式、节拍速度与时长，开局自带 4 拍倒数与纯电子鼓点律动</p>
+          </div>
+          <button id="practice-settings-btn" type="button" class="btn-open-settings" title="打开操作、准星与音频设置">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>设置</span>
+          </button>
+        </div>
+
+        <div id="setup-practice-panel" class="practice-setup-body">
+          <div class="section-box">
+            <div class="section-title">
+              <span>选择练枪模式</span>
+              <span class="optional-tag">配置自动保存</span>
+            </div>
+            <div class="practice-mode-grid" data-practice-group="setup-preset">
+              ${PRACTICE_PRESETS.map(
+                (item) => `
+                <button type="button" class="practice-mode-card pill-btn" data-preset="${item.id}">
+                  <div class="practice-mode-name">${item.label}</div>
+                  <div class="practice-mode-desc">${item.description}</div>
+                </button>`,
+              ).join('')}
+            </div>
+          </div>
+
+          <div class="practice-setup-split">
+            <div class="section-box">
+              <div class="section-title">
+                <span>节拍速度</span>
+                <span class="optional-tag">BPM</span>
+              </div>
+              <div class="pill-group" data-practice-group="setup-bpm">
+                ${PRACTICE_BPMS.map(
+                  (bpm) => `<button type="button" class="pill-btn" data-bpm="${bpm}">${bpm} BPM</button>`,
+                ).join('')}
+              </div>
+            </div>
+
+            <div class="section-box">
+              <div class="section-title">
+                <span>单局时长</span>
+                <span class="optional-tag">秒</span>
+              </div>
+              <div class="pill-group" data-practice-group="setup-duration">
+                ${PRACTICE_DURATIONS.map(
+                  (sec) => `<button type="button" class="pill-btn" data-duration="${sec}">${sec} 秒</button>`,
+                ).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="theme-bar">
+          <div class="theme-bar-info">
+            <span id="practice-theme-swatch" class="theme-swatch"></span>
+            <span class="theme-bar-kicker">靶场主题</span>
+            <span id="practice-theme-name" class="theme-bar-name">—</span>
+            <span class="theme-bar-auto">开局自动随机</span>
+          </div>
+          <button id="practice-reroll-theme-btn" type="button" class="btn-theme-reroll">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>换一套</span>
+          </button>
+        </div>
+
+        <div class="action-footer">
+          <div class="pc-tip">左键踩拍点射 · Esc 暂停可随时切换参数 · Enter 立即开打</div>
+          <button id="practice-start-btn" type="button" class="btn-primary">开始练枪</button>
+        </div>
+      </div>
     </div>
 
     <!-- Start / Ready Overlay -->
@@ -947,6 +1041,14 @@ function bootstrap(): void {
     menuThemeSwatch: document.getElementById('menu-theme-swatch') as HTMLElement,
     menuThemeName: document.getElementById('menu-theme-name') as HTMLElement,
     menuRerollThemeBtn: document.getElementById('menu-reroll-theme-btn') as HTMLButtonElement,
+    practiceSetupOverlay: document.getElementById('practice-setup-overlay') as HTMLElement,
+    setupPracticePanel: document.getElementById('setup-practice-panel') as HTMLElement,
+    practiceBackTitleBtn: document.getElementById('practice-back-title-btn') as HTMLButtonElement,
+    practiceSettingsBtn: document.getElementById('practice-settings-btn') as HTMLButtonElement,
+    practiceThemeSwatch: document.getElementById('practice-theme-swatch') as HTMLElement,
+    practiceThemeName: document.getElementById('practice-theme-name') as HTMLElement,
+    practiceRerollThemeBtn: document.getElementById('practice-reroll-theme-btn') as HTMLButtonElement,
+    practiceStartBtn: document.getElementById('practice-start-btn') as HTMLButtonElement,
     pauseOverlay: document.getElementById('pause-overlay') as HTMLElement,
     pauseSettingsBtn: document.getElementById('pause-settings-btn') as HTMLButtonElement,
     pauseSettingsReadout: document.getElementById('pause-settings-readout') as HTMLElement,
@@ -1058,9 +1160,11 @@ function bootstrap(): void {
 
     const swatchBg = `linear-gradient(135deg, ${ui.swatch[0]} 0%, ${ui.swatch[1]} 55%, ${ui.swatch[2]} 100%)`;
     el.menuThemeSwatch.style.background = swatchBg;
+    el.practiceThemeSwatch.style.background = swatchBg;
     el.hudThemeToastSwatch.style.background = swatchBg;
 
     el.menuThemeName.textContent = theme.label;
+    el.practiceThemeName.textContent = theme.label;
     el.hudThemeText.textContent = theme.shortLabel;
   }
 
@@ -1137,9 +1241,13 @@ function bootstrap(): void {
   // Initialize preview 3D stage immediately (AudioContext starts suspended until user gesture, which is safe)
   ensureAudioAndEngine();
 
+  function isLobbyScreen(s: AppScreen): boolean {
+    return s === 'title' || s === 'menu' || s === 'practice';
+  }
+
   // Unlock & start lobby BGM gracefully on first user gesture
   function handleFirstGestureUnlock(): void {
-    if (screen !== 'title' && screen !== 'menu') return;
+    if (!isLobbyScreen(screen)) return;
     lobbyBgm?.unlockAndActivate();
     window.setTimeout(syncBgmDockUI, 80);
   }
@@ -1152,7 +1260,7 @@ function bootstrap(): void {
   let smoothMouseX = 0;
   let smoothMouseY = 0;
   window.addEventListener('pointermove', (event) => {
-    if (screen !== 'title' && screen !== 'menu') return;
+    if (!isLobbyScreen(screen)) return;
     const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
     targetMouseX = (event.clientX / w) * 2 - 1;
@@ -1162,7 +1270,7 @@ function bootstrap(): void {
   }, { passive: true });
 
   function tickLobbyVisuals(): void {
-    if (screen === 'title' || screen === 'menu') {
+    if (isLobbyScreen(screen)) {
       smoothMouseX += (targetMouseX - smoothMouseX) * 0.08;
       smoothMouseY += (targetMouseY - smoothMouseY) * 0.08;
       engine?.setLobbyMouse(smoothMouseX, smoothMouseY);
@@ -1203,11 +1311,11 @@ function bootstrap(): void {
     const configChanged = isPractice && !practiceConfigEquals(practiceConfig, currentBundle?.practiceConfig);
     el.pauseRestartLabel.textContent = configChanged ? '应用并重开' : '重新开始';
     el.pauseRestartBtn.classList.toggle('btn-accent-outline', configChanged);
-    el.pauseMenuLabel.textContent = isPractice ? '返回主页' : '返回选曲大厅';
-    el.resultsMenuBtn.textContent = isPractice ? '返回主页' : '换一首歌';
+    el.pauseMenuLabel.textContent = isPractice ? '返回练枪配置' : '返回选曲大厅';
+    el.resultsMenuBtn.textContent = isPractice ? '返回练枪配置' : '换一首歌';
     el.resultsRetryBtn.textContent = isPractice ? '再来一局' : '再打一次';
 
-    for (const prefix of ['pause', 'results'] as const) {
+    for (const prefix of ['setup', 'pause', 'results'] as const) {
       document
         .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-preset"] .pill-btn`)
         .forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === practiceConfig.preset));
@@ -1222,8 +1330,7 @@ function bootstrap(): void {
     savePracticeConfig(practiceConfig);
   }
 
-  for (const prefix of ['pause', 'results'] as const) {
-    const panel = prefix === 'pause' ? el.pausePracticePanel : el.resultsPracticePanel;
+  for (const panel of [el.setupPracticePanel, el.pausePracticePanel, el.resultsPracticePanel]) {
     panel.addEventListener('click', (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.pill-btn');
       if (!btn) return;
@@ -1243,12 +1350,13 @@ function bootstrap(): void {
   function setScreen(next: AppScreen): void {
     screen = next;
     el.titleOverlay.classList.toggle('hidden', next !== 'title');
+    el.practiceSetupOverlay.classList.toggle('hidden', next !== 'practice');
     el.menuOverlay.classList.toggle('hidden', next !== 'menu');
     el.pauseOverlay.classList.toggle('hidden', next !== 'paused');
     el.resultsOverlay.classList.toggle('hidden', next !== 'results');
     el.hudLayer.classList.toggle('hidden', next !== 'playing');
 
-    const inLobby = next === 'title' || next === 'menu';
+    const inLobby = isLobbyScreen(next);
     el.lobbyBgmDock.classList.toggle('hidden', !inLobby);
     el.titleRerollThemeBtn.classList.toggle('hidden', next !== 'title');
 
@@ -1259,7 +1367,7 @@ function bootstrap(): void {
       lobbyBgm?.fadeOut(0.25);
     }
 
-    if (next === 'paused' || next === 'results') {
+    if (next === 'practice' || next === 'paused' || next === 'results') {
       syncPracticeUI();
     }
 
@@ -1398,6 +1506,7 @@ function bootstrap(): void {
 
   el.titleSettingsBtn.addEventListener('click', () => openSettingsModal());
   el.menuSettingsBtn.addEventListener('click', () => openSettingsModal());
+  el.practiceSettingsBtn.addEventListener('click', () => openSettingsModal());
   el.pauseSettingsBtn.addEventListener('click', () => openSettingsModal());
   el.settingsCloseXBtn.addEventListener('click', () => closeSettingsModal());
   el.settingsDoneBtn.addEventListener('click', () => closeSettingsModal());
@@ -1855,6 +1964,7 @@ function bootstrap(): void {
     isBusy = true;
     el.startGameBtn.disabled = true;
     el.titleQuickplayBtn.disabled = true;
+    el.practiceStartBtn.disabled = true;
     el.pauseRestartBtn.disabled = true;
     el.resultsRetryBtn.disabled = true;
 
@@ -1881,6 +1991,7 @@ function bootstrap(): void {
       isBusy = false;
       el.startGameBtn.disabled = false;
       el.titleQuickplayBtn.disabled = false;
+      el.practiceStartBtn.disabled = false;
       el.pauseRestartBtn.disabled = false;
       el.resultsRetryBtn.disabled = false;
     }
@@ -1923,7 +2034,19 @@ function bootstrap(): void {
   });
 
   el.titleQuickplayBtn.addEventListener('click', () => {
+    setScreen('practice');
+  });
+
+  el.practiceBackTitleBtn.addEventListener('click', () => {
+    setScreen('title');
+  });
+
+  el.practiceStartBtn.addEventListener('click', () => {
     void launchRandomPractice(true);
+  });
+
+  el.practiceRerollThemeBtn.addEventListener('click', () => {
+    rerollLobbyTheme();
   });
 
   el.menuBackTitleBtn.addEventListener('click', () => {
@@ -1997,10 +2120,16 @@ function bootstrap(): void {
         event.preventDefault();
         setScreen('menu');
       }
+    } else if (event.key === 'Enter' && screen === 'practice' && !isBusy) {
+      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (activeTag !== 'BUTTON') {
+        event.preventDefault();
+        void launchRandomPractice(true);
+      }
     } else if (event.key === 'Escape' && screen === 'playing') {
       engine?.pause();
       setScreen('paused');
-    } else if (event.key === 'Escape' && screen === 'menu') {
+    } else if (event.key === 'Escape' && (screen === 'menu' || screen === 'practice')) {
       setScreen('title');
     }
   });
@@ -2026,9 +2155,9 @@ function bootstrap(): void {
   });
 
   el.pauseMenuBtn.addEventListener('click', () => {
-    const returnToTitle = currentBundle?.sourceMode === 'random_practice';
+    const isPractice = currentBundle?.sourceMode === 'random_practice';
     engine?.stop();
-    setScreen(returnToTitle ? 'title' : 'menu');
+    setScreen(isPractice ? 'practice' : 'menu');
   });
 
   el.resultsRetryBtn.addEventListener('click', async () => {
@@ -2050,9 +2179,9 @@ function bootstrap(): void {
   });
 
   el.resultsMenuBtn.addEventListener('click', () => {
-    const returnToTitle = currentBundle?.sourceMode === 'random_practice';
+    const isPractice = currentBundle?.sourceMode === 'random_practice';
     engine?.stop();
-    setScreen(returnToTitle ? 'title' : 'menu');
+    setScreen(isPractice ? 'practice' : 'menu');
   });
 
   window.addEventListener('resize', () => {
