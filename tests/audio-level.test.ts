@@ -37,6 +37,70 @@ function addKick(samples: Float32Array, rate: number, onset: number, gain = 0.75
   }
 }
 
+function addSnare(samples: Float32Array, rate: number, onset: number) {
+  const first = Math.round(onset * rate);
+  let state = 42;
+  for (let index = 0; index < rate * 0.05; index++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const noise = state / 2 ** 31 - 1;
+    samples[first + index] += 0.27 * noise * Math.exp(-65 * index / rate);
+  }
+}
+
+it.each([8000, 44100, 48000])('在 %i Hz 检出交替底鼓和军鼓并恢复节拍相位', rate => {
+  const samples = new Float32Array(rate * 8);
+  const firstBeat = 0.18;
+  for (let index = 0; index < 16; index++) {
+    const time = firstBeat + index * 0.5;
+    if (index % 2 === 0) addKick(samples, rate, time);
+    else addSnare(samples, rate, time);
+  }
+  const analysis = analyzePcmData(samples, rate);
+  expect(analysis.drumOnsets).toHaveLength(16);
+  for (const [index, hit] of analysis.drumOnsets.entries()) {
+    expect(Math.abs(hit.time - (firstBeat + index * 0.5))).toBeLessThan(0.02);
+    expect(index % 2 === 0 ? ['low'] : ['mid', 'high']).toContain(hit.band);
+  }
+  expect(analysis.bpm).toBeCloseTo(120, 0);
+  expect(Math.abs(analysis.firstBeat! - firstBeat)).toBeLessThan(0.02);
+  expect(analysis.beatReliable).toBe(true);
+});
+
+it('识别 166⅔ BPM 快拍并保留一位小数', () => {
+  const rate = 8000;
+  const samples = new Float32Array(rate * 12);
+  for (let index = 0; index < 33; index++) addKick(samples, rate, 0.12 + index * 0.36);
+  const analysis = analyzePcmData(samples, rate);
+  expect(analysis.bpm).toBe(166.7);
+  expect(Math.abs(analysis.firstBeat! - 0.12)).toBeLessThan(0.015);
+  expect(analysis.beatReliable).toBe(true);
+});
+
+it('相邻鼓点替换不会延长合并窗口', () => {
+  const rate = 8000;
+  const samples = new Float32Array(rate);
+  for (let index = 0; index < 3; index++) addKick(samples, rate, 0.2 + index * 0.09, (index + 1) * 0.25);
+  const { drumOnsets } = analyzePcmData(samples, rate);
+  expect(drumOnsets).toHaveLength(2);
+  expect(Math.abs(drumOnsets[1].time - 0.38)).toBeLessThan(0.009);
+});
+
+it.each([false, true])('NSDF 接受最小 lag 的峰并在无可靠音高后重新锁定 (%s)', withNoise => {
+  const rate = 8000;
+  const samples = new Float32Array(rate / 2);
+  for (let index = 0; index < samples.length; index++) {
+    const frequency = index < rate / 8 ? 220 : index >= rate * 3 / 8 ? 1850 : 0;
+    samples[index] = 0.2 * Math.sin(2 * Math.PI * frequency * index / rate);
+  }
+  if (withNoise) addSnare(samples, rate, 0.29);
+  const { melodyContour } = analyzePcmData(samples, rate);
+  expect(melodyContour[0].midiPitch).toBe(57);
+  expect(melodyContour[2].clarity).toBeLessThan(0.35);
+  if (withNoise) expect(melodyContour[2].energy).toBeGreaterThan(0.001);
+  expect(melodyContour.at(-1)?.midiPitch).toBe(94);
+  expect(melodyContour.at(-1)?.clarity).toBeGreaterThan(0.42);
+});
+
 function makeAnalysis(duration: number, drumTimes: number[] = [], bpm = 120): AudioAnalysisData {
   return {
     duration, bpm, rmsTimeline: [], melodyContour: [],
@@ -57,6 +121,31 @@ function imported(analysis: AudioAnalysisData, notes: NoteFlowNote[],
 }
 
 type Aim = Pick<LevelTarget, 'yaw' | 'pitch'>;
+
+it.each([undefined, { ...beat, reliable: false }])('NoteFlow 回退到可靠的音频节拍 (%j)', importedBeat => {
+  const analysis = { ...makeAnalysis(10, [2.37, 3.12], 120), firstBeat: 0.10, beatReliable: true };
+  const notes = [note(0.5, 0.8, 64), note(4.5, 4.8, 72)];
+  const level = imported(analysis, notes, { beat: importedBeat });
+  expectPlayable(level);
+  expect(level.bpm).toBe(120);
+  expect(level.sections.map(section => section.start)).toEqual([0, 0.10, 4.10, 8.10]);
+  expect(level.targets.filter(target => target.source === 'drum').map(target => target.beatTime))
+    .toEqual([2.35, 3.10]);
+  expect(level.targets.filter(target => target.source === 'melody').map(target => [target.beatTime, target.midiPitch]))
+    .toEqual(notes.map(({ start_s, midi }) => [start_s, midi]));
+});
+
+it('auto 过滤低清晰度轮廓并保留与旋律同起的鼓点', () => {
+  const analysis = makeAnalysis(3, [1.02]);
+  analysis.melodyContour = [
+    { time: 0.5625, midiPitch: 60, energy: 0.2, clarity: 0.41 },
+    { time: 1.0625, midiPitch: 64, energy: 0.2, clarity: 0.9 },
+    { time: 1.5625, midiPitch: 67, energy: 0.2, clarity: 0.9 },
+  ];
+  const level = generateLevel({ title: '鼓点优先', sourceMode: 'auto', analysis });
+  expectPlayable(level);
+  expect(level.targets.map(target => [target.beatTime, target.source])).toEqual([[1.02, 'drum'], [1.5, 'melody']]);
+});
 
 function expectInView(point: Aim) {
   expect(point.yaw).toBeGreaterThanOrEqual(-0.50);
@@ -418,11 +507,11 @@ describe('关卡生成', () => {
     expectPlayable(level);
     const melody = level.targets.filter(target => target.source === 'melody');
     expect(melody.map(target => [target.beatTime, target.noteDuration, target.midiPitch])).toEqual([
-      [3, 0.5, 60], [3.5, 0.25, 64], [3.75, 0.25, 67], [4, 0.5, 70],
+      [3.5, 0.25, 64], [3.75, 0.25, 67], [4, 0.5, 70],
     ]);
     expect(melody.filter(target => target.isRun).map(target => target.beatTime)).toEqual([3.5, 3.75, 4]);
     const drums = level.targets.filter(target => target.source === 'drum');
-    expect(drums.map(target => target.beatTime)).toEqual([0.2, 0.95, 1.15, 1.35, 2.4, 4.55, 5.8]);
+    expect(drums.map(target => target.beatTime)).toEqual([0.2, 0.95, 1.15, 1.35, 2.4, 3.02, 4.55, 5.8]);
     expect(drums.filter(target => target.isRun).map(target => [target.beatTime, target.isAccent]))
       .toEqual([[0.95, true], [1.15, false], [1.35, true]]);
     expect(drums.at(-1)?.spawnTime).toBe(5.8 - 0.90);
