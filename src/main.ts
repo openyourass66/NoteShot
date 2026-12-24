@@ -567,29 +567,78 @@ function renderAppShell(): HTMLElement {
     </div>
 
     <!-- Pause Overlay -->
-    <div id="pause-overlay" class="overlay-layer hidden">
-      <div class="panel-card compact">
-        <div class="modal-title">已暂停</div>
-        <div id="pause-subtitle" class="modal-sub">可随时打开完整设置微调瞄准、准星与音频，点击「继续游戏」重新锁定鼠标</div>
+    <div id="pause-overlay" class="overlay-layer pause-overlay hidden">
+      <div class="panel-card pause-card">
+        <div class="pause-accent-bar" aria-hidden="true"></div>
+        <div class="pause-header">
+          <div class="pause-eyebrow">
+            <span class="pause-dot" aria-hidden="true"></span>
+            <span>PAUSED · 游戏已暂停</span>
+          </div>
+          <div id="pause-track-title" class="pause-track-title">—</div>
+          <div id="pause-subtitle" class="pause-subtitle">准备好了再继续，节奏不会丢失</div>
+        </div>
+
+        <div class="pause-status-card">
+          <div class="pause-stats-row">
+            <div class="pause-stat">
+              <span class="pause-stat-label">当前得分</span>
+              <span id="pause-score-val" class="pause-stat-val">0</span>
+            </div>
+            <div class="pause-stat">
+              <span class="pause-stat-label">当前连击</span>
+              <span id="pause-combo-val" class="pause-stat-val accent">0x</span>
+            </div>
+            <div class="pause-stat">
+              <span class="pause-stat-label">曲目进度</span>
+              <span id="pause-time-val" class="pause-stat-val">0:00 / 0:00</span>
+            </div>
+          </div>
+          <div class="pause-progress-track">
+            <div id="pause-progress-fill" class="pause-progress-fill"></div>
+          </div>
+        </div>
 
         ${renderPracticeControlsHtml('pause')}
 
-        <div class="pause-settings-summary">
-          <div id="pause-settings-readout" class="pause-settings-readout">灵敏度 1.00 · FOV 103°</div>
-          <button id="pause-settings-btn" type="button" class="btn-open-settings">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
-              <circle cx="12" cy="12" r="3.2" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+        <div class="pause-action-stack">
+          <button id="pause-resume-btn" type="button" class="btn-pause-resume">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M7 5.5v13l11-6.5-11-6.5z" />
             </svg>
-            <span>打开完整设置</span>
+            <span>继续游戏</span>
+          </button>
+
+          <div class="pause-action-row">
+            <button id="pause-restart-btn" type="button" class="btn-pause-tile">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="pause-restart-label" class="pause-tile-main">重新开始</span>
+            </button>
+
+            <button id="pause-settings-btn" type="button" class="btn-pause-tile">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.2" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="pause-tile-text">
+                <span class="pause-tile-main">设置中心</span>
+                <span id="pause-settings-readout" class="pause-tile-sub">原生 1.00 · 103°</span>
+              </span>
+            </button>
+          </div>
+
+          <button id="pause-menu-btn" type="button" class="btn-pause-exit">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="pause-menu-label">返回选曲大厅</span>
           </button>
         </div>
 
-        <div class="modal-actions">
-          <button id="pause-menu-btn" type="button" class="btn-secondary">返回主菜单</button>
-          <button id="pause-restart-btn" type="button" class="btn-secondary">重新开始</button>
-          <button id="pause-resume-btn" type="button" class="btn-primary">继续游戏</button>
-        </div>
+        <div class="pause-footer-hint">点击「继续游戏」重新锁定鼠标</div>
       </div>
     </div>
 
@@ -953,12 +1002,19 @@ function bootstrap(): void {
     menuProgressFill: document.getElementById('menu-progress-fill') as HTMLElement,
     startGameBtn: document.getElementById('start-game-btn') as HTMLButtonElement,
 
+    pauseTrackTitle: document.getElementById('pause-track-title') as HTMLElement,
     pauseSubtitle: document.getElementById('pause-subtitle') as HTMLElement,
+    pauseScoreVal: document.getElementById('pause-score-val') as HTMLElement,
+    pauseComboVal: document.getElementById('pause-combo-val') as HTMLElement,
+    pauseTimeVal: document.getElementById('pause-time-val') as HTMLElement,
+    pauseProgressFill: document.getElementById('pause-progress-fill') as HTMLElement,
     pausePracticePanel: document.getElementById('pause-practice-panel') as HTMLElement,
     pausePracticeDesc: document.getElementById('pause-practice-desc') as HTMLElement,
     pauseResumeBtn: document.getElementById('pause-resume-btn') as HTMLButtonElement,
     pauseRestartBtn: document.getElementById('pause-restart-btn') as HTMLButtonElement,
+    pauseRestartLabel: document.getElementById('pause-restart-label') as HTMLElement,
     pauseMenuBtn: document.getElementById('pause-menu-btn') as HTMLButtonElement,
+    pauseMenuLabel: document.getElementById('pause-menu-label') as HTMLElement,
 
     resultsPracticePanel: document.getElementById('results-practice-panel') as HTMLElement,
     resultsPracticeDesc: document.getElementById('results-practice-desc') as HTMLElement,
@@ -1139,14 +1195,15 @@ function bootstrap(): void {
     el.pausePracticeDesc.textContent = meta.description;
     el.resultsPracticeDesc.textContent = meta.description;
 
+    el.pauseTrackTitle.textContent = currentBundle?.title ?? '对局已暂停';
     el.pauseSubtitle.textContent = isPractice
-      ? '可切换练枪预设、BPM 与时长，或即时微调灵敏度与音频偏移'
-      : '可即时微调灵敏度、音量与音频偏移，点击「继续」重新锁定鼠标';
+      ? '可随时调整下方练枪预设，或打开设置中心微调准星与灵敏度'
+      : '节奏已定格，可调整设置或直接继续';
 
     const configChanged = isPractice && !practiceConfigEquals(practiceConfig, currentBundle?.practiceConfig);
-    el.pauseRestartBtn.textContent = configChanged ? '应用并重开' : '重新开始';
+    el.pauseRestartLabel.textContent = configChanged ? '应用并重开' : '重新开始';
     el.pauseRestartBtn.classList.toggle('btn-accent-outline', configChanged);
-    el.pauseMenuBtn.textContent = isPractice ? '返回主页' : '返回主菜单';
+    el.pauseMenuLabel.textContent = isPractice ? '返回主页' : '返回选曲大厅';
     el.resultsMenuBtn.textContent = isPractice ? '返回主页' : '换一首歌';
     el.resultsRetryBtn.textContent = isPractice ? '再来一局' : '再打一次';
 
@@ -1324,7 +1381,7 @@ function bootstrap(): void {
     // HUD & Pause readout
     el.hudOffsetText.textContent = `偏移 ${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)}ms`;
     el.hudSensText.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} · ${cm360.toFixed(1)}cm`;
-    el.pauseSettingsReadout.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} (${cm360.toFixed(1)} cm/360°) · FOV ${settings.fov}°`;
+    el.pauseSettingsReadout.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} · ${settings.fov}°`;
 
     engine?.updateSettings({ ...settings, crosshair: { ...settings.crosshair } });
     lobbyBgm?.setVolume(settings.musicVolume);
@@ -1623,12 +1680,25 @@ function bootstrap(): void {
     refreshTrackSelectionUI();
   });
 
+  function formatMinSec(sec: number): string {
+    const clamped = Math.max(0, Math.floor(sec));
+    const m = Math.floor(clamped / 60);
+    const s = clamped % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
   function handleHudUpdate(hud: HudSnapshot): void {
     const pct = hud.duration > 0 ? Math.min(100, Math.max(0, (hud.songTime / hud.duration) * 100)) : 0;
     el.hudProgressFill.style.width = `${pct.toFixed(2)}%`;
     el.hudScore.textContent = Math.round(hud.score).toLocaleString('zh-CN');
     el.hudCombo.textContent = `${hud.combo}x`;
     el.hudCombo.className = `hud-combo tier-${hud.comboTier}`;
+
+    // Keep Pause overlay live stats in sync
+    el.pauseScoreVal.textContent = Math.round(hud.score).toLocaleString('zh-CN');
+    el.pauseComboVal.textContent = `${hud.combo}x`;
+    el.pauseTimeVal.textContent = `${formatMinSec(hud.songTime)} / ${formatMinSec(hud.duration)}`;
+    el.pauseProgressFill.style.width = `${pct.toFixed(2)}%`;
 
     if (currentBundle?.sourceMode === 'random_practice' && currentBundle.practiceConfig) {
       const meta = getPracticePresetMeta(currentBundle.practiceConfig.preset);
