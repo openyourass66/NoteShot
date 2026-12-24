@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleTrackPosition } from '../audio/randomPractice';
 import type {
   GameScreen, GameSettings, HudSnapshot, JudgmentKind, LevelTarget, LoadedSongBundle, ResultsSummary, TimingCategory,
 } from '../types';
@@ -45,6 +46,9 @@ interface ActiveTarget {
   harmonic?: TargetRing;
   radius: number;
   shieldAt: number;
+  nextTrackTick?: number;
+  trackLocked?: boolean;
+  trackTickCount?: number;
 }
 
 interface ShotTracer {
@@ -144,6 +148,7 @@ export class GameEngine {
   private energy = 0;
   private locked = false;
   private wantsLock = false;
+  private isMouseDown = false;
   private lockAttempt = 0;
   private legacyRawRequest = false;
   private disposed = false;
@@ -174,6 +179,7 @@ export class GameEngine {
     this.document.addEventListener('pointerlockerror', this.onLockError);
     this.document.addEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
+    this.view.addEventListener('mouseup', this.onMouseUp);
     this.view.addEventListener('blur', this.onBlur);
     this.view.addEventListener('resize', this.resize);
     this.resize();
@@ -318,6 +324,7 @@ export class GameEngine {
     this.document.removeEventListener('pointerlockerror', this.onLockError);
     this.document.removeEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
+    this.view.removeEventListener('mouseup', this.onMouseUp);
     this.view.removeEventListener('blur', this.onBlur);
     this.view.removeEventListener('resize', this.resize);
     this.releaseLock();
@@ -363,7 +370,10 @@ export class GameEngine {
     if (this.locked === locked) return;
     this.locked = locked;
     this.legacyRawRequest = false;
-    if (!locked && this.screen === 'playing') this.pause();
+    if (!locked) {
+      this.isMouseDown = false;
+      if (this.screen === 'playing') this.pause();
+    }
     this.callbacks.onPointerLockChange(locked);
   };
 
@@ -378,11 +388,21 @@ export class GameEngine {
     arcPosition(this.yaw, this.pitch, 1, this.aim);
   };
 
+  private onMouseUp = (event: MouseEvent): void => {
+    if (event.button === 0) this.isMouseDown = false;
+  };
+
   private onMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0 || !this.locked || this.screen !== 'playing') return;
+    this.isMouseDown = true;
     this.advance();
     const scoring = this.scoring;
     if (!scoring || this.screen !== 'playing') return;
+
+    // If any tracking target is currently active, holding LMB drives continuous tracking (not tap shots)
+    for (const active of this.active.values()) {
+      if (active.target.type === 'track') return;
+    }
 
     const time = this.songTime;
     let hit: { active: ActiveTarget; depth: number; isBullseye: boolean } | undefined;
@@ -451,9 +471,13 @@ export class GameEngine {
     }
   };
 
-  private onBlur = (): void => this.pause();
+  private onBlur = (): void => {
+    this.isMouseDown = false;
+    this.pause();
+  };
 
   private resetRun(): void {
+    this.isMouseDown = false;
     this.sound.stopMusic();
     this.scoring?.reset();
     this.clearTargets();
@@ -524,7 +548,20 @@ export class GameEngine {
     }
     moveOnWall(group, arcPosition(target.yaw, target.pitch, RADIUS));
     this.scene.add(group);
-    this.active.set(target.id, { target, group, ball, ring, core, accent, harmonic, radius, shieldAt: -Infinity });
+    this.active.set(target.id, {
+      target,
+      group,
+      ball,
+      ring,
+      core,
+      accent,
+      harmonic,
+      radius,
+      shieldAt: -Infinity,
+      ...(target.type === 'track'
+        ? { nextTrackTick: target.beatTime, trackLocked: false, trackTickCount: 0 }
+        : {}),
+    });
   }
 
   private advance(): void {
@@ -544,13 +581,79 @@ export class GameEngine {
 
     while (this.nextTarget < this.targets.length && this.targets[this.nextTarget].spawnTime <= time) {
       const target = this.targets[this.nextTarget++];
-      if (time > target.beatTime + GOOD_WINDOW_S) this.miss(target);
-      else this.spawn(target);
+      if (target.type === 'track') {
+        if (time <= target.endTime) this.spawn(target);
+      } else if (time > target.beatTime + GOOD_WINDOW_S) {
+        this.miss(target);
+      } else {
+        this.spawn(target);
+      }
     }
 
     for (const active of this.active.values()) {
       const { target } = active;
       active.group.visible = time >= target.spawnTime;
+      if (target.type === 'track') {
+        const pos = sampleTrackPosition(target, time);
+        moveOnWall(active.group, arcPosition(pos.yaw, pos.pitch, RADIUS));
+
+        const center = active.group.position;
+        const projection = this.aim.dot(center);
+        let aimHits = false;
+        let isBullseye = false;
+        let depth = RADIUS;
+        if (projection > 0) {
+          const perpSq = Math.max(0, center.lengthSq() - projection * projection);
+          const perpDist = Math.sqrt(perpSq);
+          const hitRadius = active.radius * 1.2;
+          if (perpDist <= hitRadius) {
+            aimHits = true;
+            isBullseye = perpDist <= hitRadius * BULLSEYE_RATIO;
+            depth = projection - Math.sqrt(Math.max(0, active.radius * active.radius - perpSq));
+          }
+        }
+
+        const isActiveWindow = time >= target.beatTime && time <= target.endTime;
+        const isLocked = isActiveWindow && this.isMouseDown && aimHits;
+        active.trackLocked = isLocked;
+
+        const tickStep = target.trackTickInterval && target.trackTickInterval > 0 ? target.trackTickInterval : 0.25;
+        while (
+          active.nextTrackTick !== undefined &&
+          time >= active.nextTrackTick &&
+          active.nextTrackTick <= target.endTime + 1e-4
+        ) {
+          const tickRes = scoring.registerTrackingTick(isLocked, isBullseye);
+          const tickIdx = active.trackTickCount ?? 0;
+          active.trackTickCount = tickIdx + 1;
+          if (tickRes.judgment !== 'miss') {
+            const targetPalette = this.theme.palette.targets;
+            const color = targetPalette[target.source];
+            const critical = tickRes.judgment === 'crit_perfect';
+            const scaleOffsets = [0, 3, 5, 7, 10, 12, 10, 7];
+            const midi = target.midiPitch + scaleOffsets[tickIdx % scaleOffsets.length];
+            this.viewmodel.triggerShot(color, critical ? 'crit' : 'normal');
+            this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.92 : 0.72);
+            this.burstAt(center, color, tickRes.judgment);
+            this.sound.playMelodyHit(midi, tickRes.judgment, 0.75, Math.min(0.24, tickStep * 0.9), critical);
+            this.callbacks.onHitFeedback({
+              kind: tickRes.judgment,
+              text: critical ? 'CORE LOCK' : 'TRACKING',
+              timing: 'perfect',
+              isBullseye,
+            });
+          }
+          active.nextTrackTick += tickStep;
+        }
+
+        if (time > target.endTime) {
+          this.removeTarget(active, true);
+        } else {
+          this.updateHead(active, time);
+        }
+        continue;
+      }
+
       if (time > target.beatTime + GOOD_WINDOW_S) {
         this.removeTarget(active, true);
         this.miss(target);
@@ -573,6 +676,40 @@ export class GameEngine {
     const targetPalette = this.theme.palette.targets;
     const isLight = this.theme.palette.isLight;
     const color = targetPalette[target.source];
+
+    if (target.type === 'track') {
+      const armed = time >= target.beatTime;
+      const locked = !!active.trackLocked;
+      const lead = Math.max(0.001, target.beatTime - target.spawnTime);
+      const approach = clamp((target.beatTime - time) / lead, 0, 1);
+      const pulse = Math.sin(time * 16) * 0.5 + 0.5;
+
+      ball.material.opacity = armed ? 1 : (isLight ? 0.65 : 0.42);
+      ball.material.transparent = !armed;
+      ball.material.depthWrite = armed;
+      ball.material.emissive.setHex(locked ? targetPalette.critFlash : color);
+      ball.material.emissiveIntensity = locked ? (isLight ? 0.9 : 1.55 + pulse * 0.4) : (armed ? (isLight ? 0.45 : 0.85) : 0.28);
+      ball.position.z = 0;
+
+      core.position.z = radius + 0.012;
+      core.material.color.setHex(locked ? targetPalette.critFlash : (armed ? targetPalette.coreArmed : color));
+      core.material.opacity = armed ? 1 : 0.52;
+      core.scale.setScalar(locked ? 1.18 + pulse * 0.14 : 1);
+
+      ring.material.color.setHex(locked ? targetPalette.critFlash : (armed ? targetPalette.ringArmed : color));
+      ring.material.opacity = locked ? 0.98 : (armed ? 0.78 : 0.5);
+      ring.scale.setScalar(radius * (armed ? (locked ? 1.18 + pulse * 0.12 : 1.12) : 1.1 + approach * 1.4));
+      if (accent) {
+        accent.material.opacity = locked ? 0.95 : 0.55;
+        accent.scale.setScalar(locked ? 1.12 + pulse * 0.08 : 1);
+      }
+      if (harmonic) {
+        harmonic.material.opacity = locked ? 0.72 : 0.34;
+        harmonic.scale.setScalar(1 + pulse * 0.05);
+      }
+      return;
+    }
+
     const armed = time >= target.beatTime - GOOD_WINDOW_S;
     const lead = Math.max(0.001, target.beatTime - target.spawnTime);
     const approach = clamp((target.beatTime - time) / lead, 0, 1);

@@ -6,8 +6,9 @@ import {
   PRACTICE_PRESETS,
   buildRandomPracticeLevel,
   generateRandomPracticeTrack,
+  sampleTrackPosition,
 } from '../src/audio/randomPractice';
-import { GOOD_WINDOW_S } from '../src/game/scoring';
+import { GOOD_WINDOW_S, ScoringEngine } from '../src/game/scoring';
 import type { RandomPracticeConfig } from '../src/types';
 
 function makeSeededRng(seed: number): () => number {
@@ -36,7 +37,14 @@ describe('随机节奏练枪关卡生成', () => {
       bpm: 120,
       durationSec: 60,
     });
-    expect(PRACTICE_PRESETS.map((p) => p.id)).toEqual(['flick', 'precision', 'speed']);
+    expect(PRACTICE_PRESETS.map((p) => p.id)).toEqual([
+      'flick',
+      'precision',
+      'speed',
+      'tracking',
+      'spidershot',
+      'microshot',
+    ]);
     expect(PRACTICE_BPMS).toEqual([100, 120, 140]);
     expect(PRACTICE_DURATIONS).toEqual([30, 60, 90]);
   });
@@ -178,6 +186,59 @@ describe('随机节奏练枪关卡生成', () => {
 
     for (const target of bundle.level.targets) {
       expect(energyAt(target.beatTime, 0.06)).toBeGreaterThan(0.0002);
+    }
+  });
+
+  it('新增平滑跟枪、回中拉枪与微调点射三种练枪模式，且各自具备鲜明玩法特征', () => {
+    expect(PRACTICE_PRESETS.length).toBe(6);
+
+    // 1. Tracking: continuous moving orbs with smooth waypoint interpolation & tracking scoring
+    const { level: trackLevel } = buildRandomPracticeLevel(
+      { preset: 'tracking', bpm: 120, durationSec: 30 },
+      makeSeededRng(101),
+    );
+    expect(trackLevel.targets.length).toBeGreaterThanOrEqual(4);
+    for (const target of trackLevel.targets) {
+      expect(target.type).toBe('track');
+      expect(target.trackPath?.length).toBeGreaterThanOrEqual(3);
+      expect(target.trackTickInterval).toBeCloseTo(0.25, 6);
+      const midTime = (target.beatTime + target.endTime) / 2;
+      const midPos = sampleTrackPosition(target, midTime);
+      expect(Math.abs(midPos.yaw)).toBeLessThanOrEqual(0.5);
+      expect(midPos.pitch).toBeGreaterThanOrEqual(-0.22);
+      expect(midPos.pitch).toBeLessThanOrEqual(0.26);
+    }
+
+    const trackScoring = new ScoringEngine(trackLevel);
+    trackScoring.registerTrackingTick(true, true);
+    trackScoring.registerTrackingTick(true, false);
+    trackScoring.registerTrackingTick(false, false);
+    const stats = trackScoring.getStats();
+    expect(stats.hits).toBe(2);
+    expect(stats.misses).toBe(1);
+    expect(stats.bullseyes).toBe(1);
+    expect(stats.score).toBe(135);
+
+    // 2. Spidershot: alternates exact center (yaw=0, pitch=0.02) and outer targets
+    const { level: spiderLevel } = buildRandomPracticeLevel(
+      { preset: 'spidershot', bpm: 120, durationSec: 30 },
+      makeSeededRng(102),
+    );
+    expect(spiderLevel.targets.length).toBeGreaterThan(20);
+    for (let i = 0; i < spiderLevel.targets.length; i += 2) {
+      expect(spiderLevel.targets[i].yaw).toBe(0);
+      expect(spiderLevel.targets[i].pitch).toBeCloseTo(0.02, 6);
+    }
+
+    // 3. Microshot: compact central zone & smaller target radius
+    const { level: microLevel } = buildRandomPracticeLevel(
+      { preset: 'microshot', bpm: 120, durationSec: 30 },
+      makeSeededRng(103),
+    );
+    expect(microLevel.targets.length).toBeGreaterThan(20);
+    for (const target of microLevel.targets) {
+      expect(target.radiusScale).toBeCloseTo(0.68, 2);
+      expect(Math.abs(target.yaw)).toBeLessThanOrEqual(0.23);
     }
   });
 });

@@ -99,6 +99,35 @@ export class ScoringEngine {
     this.stats.combo = 0;
   }
 
+  registerTrackingTick(isHit: boolean, isBullseye = false): {
+    points: number;
+    judgment: 'crit_perfect' | 'perfect' | 'miss';
+    isBullseye: boolean;
+  } {
+    const stats = this.stats;
+    if (!isHit) {
+      stats.misses++;
+      stats.combo = 0;
+      return { points: 0, judgment: 'miss', isBullseye: false };
+    }
+    const judgment = isBullseye ? 'crit_perfect' : 'perfect';
+    const points = isBullseye ? 80 : 55;
+    stats.score += points;
+    stats.hits++;
+    stats.totalShots++;
+    stats.consecutiveEmptyShots = 0;
+    stats.perfectTimingCount++;
+    if (isBullseye) {
+      stats.critPerfects++;
+      stats.bullseyes++;
+    } else {
+      stats.perfects++;
+    }
+    stats.combo++;
+    stats.maxCombo = Math.max(stats.maxCombo, stats.combo);
+    return { points, judgment, isBullseye };
+  }
+
   getComboTier(): 0 | 1 | 2 | 3 {
     const { combo } = this.stats;
     return combo >= 50 ? 3 : combo >= 25 ? 2 : combo >= 10 ? 1 : 0;
@@ -112,7 +141,14 @@ export class ScoringEngine {
     const { score, hits, critPerfects, perfects, greats, goods, bullseyes, misses, maxCombo, totalShots,
       reactionTimesMs, earlyCount, perfectTimingCount, lateCount } = this.stats;
     const accuracyPct = this.percent(hits, totalShots + misses);
-    const baseMaxScore = this.level.targets.length * JUDGMENT_POINTS.perfect;
+    const baseMaxScore = this.level.targets.reduce((sum, t) => {
+      if (t.type === 'track') {
+        const tick = t.trackTickInterval && t.trackTickInterval > 0 ? t.trackTickInterval : 0.25;
+        const ticks = Math.max(1, Math.floor((t.endTime - t.beatTime) / tick) + 1);
+        return sum + ticks * 55;
+      }
+      return sum + JUDGMENT_POINTS.perfect;
+    }, 0);
     const scorePct = Math.min(100, this.percent(score, baseMaxScore));
     const performance = Math.min(accuracyPct, scorePct);
     return {

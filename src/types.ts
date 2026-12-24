@@ -1,10 +1,10 @@
 export type SourceMode = 'builtin' | 'auto' | 'noteflow_hybrid' | 'random_practice';
-export type TargetMode = 'tap';
+export type TargetMode = 'tap' | 'track';
 export type TargetSource = 'melody' | 'drum';
 export type JudgmentKind = 'crit_perfect' | 'perfect' | 'great' | 'good' | 'early_shield' | 'miss';
 export type EnergyLevel = 'low' | 'mid' | 'high';
 
-export type PracticePresetId = 'flick' | 'precision' | 'speed';
+export type PracticePresetId = 'flick' | 'precision' | 'speed' | 'tracking' | 'spidershot' | 'microshot';
 export type PracticeBpm = 100 | 120 | 140;
 export type PracticeDurationSec = 30 | 60 | 90;
 
@@ -28,6 +28,12 @@ export interface Section {
   energyLevel: EnergyLevel;
 }
 
+export interface TrackWaypoint {
+  time: number;
+  yaw: number;
+  pitch: number;
+}
+
 export interface LevelTarget {
   id: string;
   type: TargetMode;
@@ -44,6 +50,8 @@ export interface LevelTarget {
   velocity: number; // normalized 0..1
   radiusScale?: number; // optional multiplier for practice target sizing (default 1.0)
   nextTargetId?: string;
+  trackPath?: TrackWaypoint[];
+  trackTickInterval?: number; // seconds between tracking score ticks
 }
 
 export interface LevelData {

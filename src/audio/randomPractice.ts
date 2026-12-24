@@ -34,6 +34,27 @@ export const PRACTICE_PRESETS: readonly PracticePresetMeta[] = [
     description: '紧凑靶区 + 八分连拍突刺 · 练高频切靶反应',
     radiusScale: 0.90,
   },
+  {
+    id: 'tracking',
+    label: '平滑跟枪',
+    shortLabel: '平滑跟枪',
+    description: '按住左键锁定移动靶球 · 随节拍平滑变向持续输出',
+    radiusScale: 1.06,
+  },
+  {
+    id: 'spidershot',
+    label: '回中拉枪',
+    shortLabel: '回中拉枪',
+    description: '视野中心 ↔ 四周远靶交替弹出 · 强化回中甩枪记忆',
+    radiusScale: 0.94,
+  },
+  {
+    id: 'microshot',
+    label: '微调点射',
+    shortLabel: '微调点射',
+    description: '中心小区域微距高频小靶 · 专练手腕细微定位',
+    radiusScale: 0.68,
+  },
 ] as const;
 
 export const PRACTICE_BPMS: readonly PracticeBpm[] = [100, 120, 140] as const;
@@ -91,7 +112,67 @@ const PRESET_PROFILES: Record<PracticePresetId, PresetProfile> = {
     runMaxJump: 0.25,
     overlapMinDist: 0.13,
   },
+  tracking: {
+    yawRange: 0.46,
+    pitchMin: -0.17,
+    pitchMax: 0.21,
+    radiusScale: 1.06,
+    minJump: 0.22,
+    maxJump: 0.56,
+    runMinJump: 0.14,
+    runMaxJump: 0.28,
+    overlapMinDist: 0.14,
+  },
+  spidershot: {
+    yawRange: 0.48,
+    pitchMin: -0.19,
+    pitchMax: 0.23,
+    radiusScale: 0.94,
+    minJump: 0.24,
+    maxJump: 0.50,
+    runMinJump: 0.18,
+    runMaxJump: 0.34,
+    overlapMinDist: 0.13,
+  },
+  microshot: {
+    yawRange: 0.22,
+    pitchMin: -0.09,
+    pitchMax: 0.13,
+    radiusScale: 0.68,
+    minJump: 0.07,
+    maxJump: 0.20,
+    runMinJump: 0.06,
+    runMaxJump: 0.15,
+    overlapMinDist: 0.095,
+  },
 };
+
+export function sampleTrackPosition(
+  target: Pick<LevelTarget, 'yaw' | 'pitch' | 'trackPath'>,
+  time: number,
+): { yaw: number; pitch: number } {
+  const path = target.trackPath;
+  if (!path || path.length === 0) return { yaw: target.yaw, pitch: target.pitch };
+  if (time <= path[0].time) return { yaw: path[0].yaw, pitch: path[0].pitch };
+  const last = path[path.length - 1];
+  if (time >= last.time) return { yaw: last.yaw, pitch: last.pitch };
+
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i];
+    const b = path[i + 1];
+    if (time >= a.time && time <= b.time) {
+      const span = Math.max(1e-6, b.time - a.time);
+      const u = clamp((time - a.time) / span, 0, 1);
+      // Smooth cosine ease-in-out for fluid Aimlabs-like strafing
+      const ease = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      return {
+        yaw: a.yaw + (b.yaw - a.yaw) * ease,
+        pitch: a.pitch + (b.pitch - a.pitch) * ease,
+      };
+    }
+  }
+  return { yaw: last.yaw, pitch: last.pitch };
+}
 
 const MAX_ANGULAR_SPEED = 2.2;
 const COUNT_IN_BEATS = 4;
@@ -271,6 +352,81 @@ export function buildRandomPracticeLevel(
   const leadTime = clamp(beatSec * 2.1, 0.90, 1.25);
   const scheduledBeats = scheduleDrillBeats(config);
 
+  // Special smooth-tracking generator: continuous moving orbs with smooth rhythmic direction changes
+  if (config.preset === 'tracking') {
+    const targets: LevelTarget[] = [];
+    const maxEnd = config.durationSec - TAIL_MARGIN_S;
+    const segmentBeats = 8; // 2 bars per smooth tracking orb
+    const gapBeats = 1; // 1-beat breath between orbs
+    let cursorBeat = COUNT_IN_BEATS;
+    let segIdx = 0;
+    let strafeDir = rng() < 0.5 ? 1 : -1;
+
+    while (cursorBeat * beatSec < maxEnd - beatSec * 2) {
+      const startTime = cursorBeat * beatSec;
+      const endTime = Math.min(maxEnd, (cursorBeat + segmentBeats) * beatSec);
+      const spawnTime = Math.max(0, startTime - Math.min(leadTime, beatSec * 1.5));
+      const trackPath: Array<{ time: number; yaw: number; pitch: number }> = [];
+
+      let curYaw = clamp((rng() * 2 - 1) * 0.24, -profile.yawRange, profile.yawRange);
+      let curPitch = clamp(profile.pitchMin + rng() * (profile.pitchMax - profile.pitchMin), profile.pitchMin, profile.pitchMax);
+      trackPath.push({ time: startTime, yaw: curYaw, pitch: curPitch });
+
+      let t = startTime;
+      while (t < endTime - 0.05) {
+        const stepBeats = rng() < 0.55 ? 2 : 1.5;
+        const nextT = Math.min(endTime, t + stepBeats * beatSec);
+        const dt = nextT - t;
+        // Alternate strafing direction with occasional feint reversals
+        strafeDir = rng() < 0.78 ? -strafeDir : strafeDir;
+        const yawDelta = strafeDir * (0.22 + rng() * 0.34) * Math.min(1.2, dt / beatSec);
+        let nextYaw = curYaw + yawDelta;
+        if (nextYaw > profile.yawRange || nextYaw < -profile.yawRange) {
+          strafeDir = -strafeDir;
+          nextYaw = clamp(curYaw - yawDelta * 0.85, -profile.yawRange, profile.yawRange);
+        }
+        const pitchDelta = (rng() * 2 - 1) * 0.14;
+        const nextPitch = clamp(curPitch + pitchDelta, profile.pitchMin, profile.pitchMax);
+        trackPath.push({ time: nextT, yaw: nextYaw, pitch: nextPitch });
+        curYaw = nextYaw;
+        curPitch = nextPitch;
+        t = nextT;
+      }
+
+      const firstWp = trackPath[0];
+      targets.push({
+        id: `practice-track-${segIdx + 1}`,
+        type: 'track',
+        source: 'melody',
+        spawnTime,
+        beatTime: startTime,
+        endTime,
+        noteDuration: endTime - startTime,
+        isAccent: segIdx % 2 === 0,
+        yaw: firstWp.yaw,
+        pitch: firstWp.pitch,
+        midiPitch: SCALE_MIDIS[segIdx % SCALE_MIDIS.length],
+        velocity: 0.92,
+        radiusScale: profile.radiusScale,
+        trackPath,
+        trackTickInterval: beatSec / 2,
+      });
+
+      cursorBeat += segmentBeats + gapBeats;
+      segIdx++;
+    }
+
+    const level: LevelData = {
+      title: formatPracticeTitle(config),
+      duration: config.durationSec,
+      sourceMode: 'random_practice',
+      bpm: config.bpm,
+      sections: buildSections(config.durationSec, config.bpm),
+      targets,
+    };
+    return { level, scheduledBeats };
+  }
+
   // Identify fast rhythmic bursts (3+ consecutive targets with half-beat spacing)
   const isRunIndex = new Array<boolean>(scheduledBeats.length).fill(false);
   const runThreshold = beatSec * 0.62;
@@ -299,7 +455,13 @@ export function buildRandomPracticeLevel(
 
     // Targets that will still be alive on screen when this target spawns
     const visibleNeighbors = targets.filter((t) => t.beatTime + GOOD_WINDOW_S >= spawnTime);
-    const aim = sampleRandomAim(profile, beatTime, spawnTime, previous, visibleNeighbors, isRunStep, rng);
+    let aim: { yaw: number; pitch: number };
+    if (config.preset === 'spidershot' && i % 2 === 0) {
+      // Spidershot alternates exact center <-> wide outer flick
+      aim = { yaw: 0, pitch: 0.02 };
+    } else {
+      aim = sampleRandomAim(profile, beatTime, spawnTime, previous, visibleNeighbors, isRunStep, rng);
+    }
 
     const target: LevelTarget = {
       id: `practice-${i + 1}`,
