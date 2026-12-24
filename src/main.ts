@@ -277,12 +277,6 @@ function renderAppShell(): HTMLElement {
           <span class="hint-sep" aria-hidden="true">·</span>
           <span>支持 .noteflow / MP3 / WAV</span>
         </div>
-
-        <div class="title-theme-badge" title="每次进入靶场将随机组合不同场景架构、配色与氛围">
-          <span id="title-theme-swatch" class="theme-swatch"></span>
-          <span class="title-theme-kicker">当前靶场</span>
-          <span id="title-theme-name" class="title-theme-name">—</span>
-        </div>
       </div>
     </div>
 
@@ -563,8 +557,6 @@ function bootstrap(): void {
     hitCallout: document.getElementById('hit-callout') as HTMLElement,
 
     titleOverlay: document.getElementById('title-overlay') as HTMLElement,
-    titleThemeSwatch: document.getElementById('title-theme-swatch') as HTMLElement,
-    titleThemeName: document.getElementById('title-theme-name') as HTMLElement,
     titleEnterBtn: document.getElementById('title-enter-btn') as HTMLButtonElement,
     titleQuickplayBtn: document.getElementById('title-quickplay-btn') as HTMLButtonElement,
     menuBackTitleBtn: document.getElementById('menu-back-title-btn') as HTMLButtonElement,
@@ -641,11 +633,9 @@ function bootstrap(): void {
     document.documentElement.dataset.arenaTone = isLight ? 'light' : 'dark';
 
     const swatchBg = `linear-gradient(135deg, ${ui.swatch[0]} 0%, ${ui.swatch[1]} 55%, ${ui.swatch[2]} 100%)`;
-    el.titleThemeSwatch.style.background = swatchBg;
     el.menuThemeSwatch.style.background = swatchBg;
     el.hudThemeToastSwatch.style.background = swatchBg;
 
-    el.titleThemeName.textContent = theme.label;
     el.menuThemeName.textContent = theme.label;
     el.hudThemeText.textContent = theme.shortLabel;
   }
