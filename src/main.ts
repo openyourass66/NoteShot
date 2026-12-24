@@ -379,9 +379,7 @@ function renderAppShell(): HTMLElement {
         </div>
 
         <div class="title-footer-hint">
-          <span class="keycap">Enter</span> 进入大厅
-          <span class="hint-sep" aria-hidden="true">·</span>
-          <span>快速开打直进随机节奏练枪</span>
+          <span>快速开打支持 6 种随机节奏练枪模式</span>
           <span class="hint-sep" aria-hidden="true">·</span>
           <span>支持 .noteflow / MP3 / WAV</span>
         </div>
@@ -2066,13 +2064,7 @@ function bootstrap(): void {
       return;
     }
     if (settingsOpen) return;
-    if (event.key === 'Enter' && screen === 'title' && !isBusy) {
-      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
-      if (activeTag !== 'BUTTON') {
-        event.preventDefault();
-        setScreen('menu');
-      }
-    } else if (event.key === 'Enter' && screen === 'practice' && !isBusy) {
+    if (event.key === 'Enter' && screen === 'practice' && !isBusy) {
       const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
       if (activeTag !== 'BUTTON') {
         event.preventDefault();
