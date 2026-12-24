@@ -184,11 +184,6 @@ function savePracticeConfig(config: RandomPracticeConfig): void {
   }
 }
 
-function practiceConfigEquals(a?: RandomPracticeConfig, b?: RandomPracticeConfig): boolean {
-  if (!a || !b) return false;
-  return a.preset === b.preset && a.bpm === b.bpm && a.durationSec === b.durationSec;
-}
-
 function loadSettings(): GameSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -252,43 +247,6 @@ const SOURCE_LABELS: Record<LoadedSongBundle['sourceMode'], string> = {
   noteflow_hybrid: 'NoteFlow 混合谱面',
   random_practice: '随机节奏练枪',
 };
-
-function renderPracticeControlsHtml(prefix: 'pause' | 'results'): string {
-  return `
-    <div id="${prefix}-practice-panel" class="practice-panel hidden">
-      <div class="practice-panel-header">
-        <span class="practice-panel-title">随机练枪参数</span>
-        <span id="${prefix}-practice-desc" class="practice-panel-desc"></span>
-      </div>
-      <div class="practice-control-row">
-        <span class="practice-control-label">模式</span>
-        <div class="pill-group" data-practice-group="${prefix}-preset">
-          ${PRACTICE_PRESETS.map(
-            (item) => `<button type="button" class="pill-btn" data-preset="${item.id}">${item.label}</button>`,
-          ).join('')}
-        </div>
-      </div>
-      <div class="practice-control-split">
-        <div class="practice-control-row">
-          <span class="practice-control-label">节拍</span>
-          <div class="pill-group" data-practice-group="${prefix}-bpm">
-            ${PRACTICE_BPMS.map(
-              (bpm) => `<button type="button" class="pill-btn" data-bpm="${bpm}">${bpm} BPM</button>`,
-            ).join('')}
-          </div>
-        </div>
-        <div class="practice-control-row">
-          <span class="practice-control-label">时长</span>
-          <div class="pill-group" data-practice-group="${prefix}-duration">
-            ${PRACTICE_DURATIONS.map(
-              (sec) => `<button type="button" class="pill-btn" data-duration="${sec}">${sec}s</button>`,
-            ).join('')}
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-}
 
 function renderAppShell(): HTMLElement {
   const root = document.getElementById('app');
@@ -554,7 +512,7 @@ function renderAppShell(): HTMLElement {
         </div>
 
         <div class="action-footer">
-          <div class="pc-tip">左键踩拍点射 · Esc 暂停可随时切换参数 · Enter 立即开打</div>
+          <div class="pc-tip">左键踩拍点射 · Esc 暂停可随时返回切换模式 · Enter 立即开打</div>
           <button id="practice-start-btn" type="button" class="btn-primary">开始练枪</button>
         </div>
       </div>
@@ -693,8 +651,6 @@ function renderAppShell(): HTMLElement {
             <div id="pause-progress-fill" class="pause-progress-fill"></div>
           </div>
         </div>
-
-        ${renderPracticeControlsHtml('pause')}
 
         <div class="pause-action-stack">
           <button id="pause-resume-btn" type="button" class="btn-pause-resume">
@@ -975,8 +931,6 @@ function renderAppShell(): HTMLElement {
           </div>
         </div>
 
-        ${renderPracticeControlsHtml('results')}
-
         <div class="modal-actions">
           <button id="results-menu-btn" type="button" class="btn-secondary">换一首歌</button>
           <button id="results-retry-btn" type="button" class="btn-primary">再打一次</button>
@@ -1112,16 +1066,12 @@ function bootstrap(): void {
     pauseComboVal: document.getElementById('pause-combo-val') as HTMLElement,
     pauseTimeVal: document.getElementById('pause-time-val') as HTMLElement,
     pauseProgressFill: document.getElementById('pause-progress-fill') as HTMLElement,
-    pausePracticePanel: document.getElementById('pause-practice-panel') as HTMLElement,
-    pausePracticeDesc: document.getElementById('pause-practice-desc') as HTMLElement,
     pauseResumeBtn: document.getElementById('pause-resume-btn') as HTMLButtonElement,
     pauseRestartBtn: document.getElementById('pause-restart-btn') as HTMLButtonElement,
     pauseRestartLabel: document.getElementById('pause-restart-label') as HTMLElement,
     pauseMenuBtn: document.getElementById('pause-menu-btn') as HTMLButtonElement,
     pauseMenuLabel: document.getElementById('pause-menu-label') as HTMLElement,
 
-    resultsPracticePanel: document.getElementById('results-practice-panel') as HTMLElement,
-    resultsPracticeDesc: document.getElementById('results-practice-desc') as HTMLElement,
     resultsTitle: document.getElementById('results-title') as HTMLElement,
     resultsSubtitle: document.getElementById('results-subtitle') as HTMLElement,
     resScore: document.getElementById('res-score') as HTMLElement,
@@ -1298,54 +1248,43 @@ function bootstrap(): void {
 
   function syncPracticeUI(): void {
     const isPractice = currentBundle?.sourceMode === 'random_practice';
-    const meta = getPracticePresetMeta(practiceConfig.preset);
-
-    el.pausePracticePanel.classList.toggle('hidden', !isPractice);
-    el.resultsPracticePanel.classList.toggle('hidden', !isPractice);
-    el.pausePracticeDesc.textContent = meta.description;
-    el.resultsPracticeDesc.textContent = meta.description;
 
     el.pauseTrackTitle.textContent = currentBundle?.title ?? '对局已暂停';
     el.pauseSubtitle.textContent = isPractice
-      ? '可随时调整下方练枪预设，或打开设置中心微调准星与灵敏度'
+      ? '节奏已定格，可打开设置中心或返回切换练枪模式'
       : '节奏已定格，可调整设置或直接继续';
 
-    const configChanged = isPractice && !practiceConfigEquals(practiceConfig, currentBundle?.practiceConfig);
-    el.pauseRestartLabel.textContent = configChanged ? '应用并重开' : '重新开始';
-    el.pauseRestartBtn.classList.toggle('btn-accent-outline', configChanged);
+    el.pauseRestartLabel.textContent = '重新开始';
+    el.pauseRestartBtn.classList.remove('btn-accent-outline');
     el.pauseMenuLabel.textContent = isPractice ? '返回练枪配置' : '返回选曲大厅';
     el.resultsMenuBtn.textContent = isPractice ? '返回练枪配置' : '换一首歌';
     el.resultsRetryBtn.textContent = isPractice ? '再来一局' : '再打一次';
 
-    for (const prefix of ['setup', 'pause', 'results'] as const) {
-      document
-        .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-preset"] .pill-btn`)
-        .forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === practiceConfig.preset));
-      document
-        .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-bpm"] .pill-btn`)
-        .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.bpm) === practiceConfig.bpm));
-      document
-        .querySelectorAll<HTMLButtonElement>(`[data-practice-group="${prefix}-duration"] .pill-btn`)
-        .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.duration) === practiceConfig.durationSec));
-    }
+    document
+      .querySelectorAll<HTMLButtonElement>('[data-practice-group="setup-preset"] .pill-btn')
+      .forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === practiceConfig.preset));
+    document
+      .querySelectorAll<HTMLButtonElement>('[data-practice-group="setup-bpm"] .pill-btn')
+      .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.bpm) === practiceConfig.bpm));
+    document
+      .querySelectorAll<HTMLButtonElement>('[data-practice-group="setup-duration"] .pill-btn')
+      .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.duration) === practiceConfig.durationSec));
 
     savePracticeConfig(practiceConfig);
   }
 
-  for (const panel of [el.setupPracticePanel, el.pausePracticePanel, el.resultsPracticePanel]) {
-    panel.addEventListener('click', (event) => {
-      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.pill-btn');
-      if (!btn) return;
-      if (btn.dataset.preset) {
-        practiceConfig.preset = btn.dataset.preset as PracticePresetId;
-      } else if (btn.dataset.bpm) {
-        practiceConfig.bpm = Number(btn.dataset.bpm) as PracticeBpm;
-      } else if (btn.dataset.duration) {
-        practiceConfig.durationSec = Number(btn.dataset.duration) as PracticeDurationSec;
-      }
-      syncPracticeUI();
-    });
-  }
+  el.setupPracticePanel.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.pill-btn');
+    if (!btn) return;
+    if (btn.dataset.preset) {
+      practiceConfig.preset = btn.dataset.preset as PracticePresetId;
+    } else if (btn.dataset.bpm) {
+      practiceConfig.bpm = Number(btn.dataset.bpm) as PracticeBpm;
+    } else if (btn.dataset.duration) {
+      practiceConfig.durationSec = Number(btn.dataset.duration) as PracticeDurationSec;
+    }
+    syncPracticeUI();
+  });
 
   syncPracticeUI();
 
