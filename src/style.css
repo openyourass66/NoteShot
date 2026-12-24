@@ -2354,6 +2354,50 @@ input[type='range'] {
   padding-top: 4px;
 }
 
+.weapon-model-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  transition: opacity 0.2s ease;
+}
+
+.weapon-model-section.is-muted {
+  opacity: 0.52;
+}
+
+.weapon-model-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weapon-pill-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.weapon-pill-name {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.weapon-pill-cat {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.weapon-pill-btn.active .weapon-pill-cat {
+  color: inherit;
+  opacity: 0.85;
+}
+
 .toggle-text {
   display: flex;
   flex-direction: column;

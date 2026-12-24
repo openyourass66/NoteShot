@@ -167,6 +167,7 @@ export class GameEngine {
     this.theme = pickRandomThemeCombo();
     this.arena = buildArena(this.scene, this.theme);
     this.renderer.toneMappingExposure = this.theme.palette.exposure;
+    this.viewmodel.setWeapon(this.settings.weaponModel);
     this.viewmodel.applyTheme(this.theme.palette.viewmodel);
     this.viewmodel.root.visible = this.settings.showViewmodel;
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
@@ -302,6 +303,7 @@ export class GameEngine {
     const prevFov = this.settings.fov;
     this.settings = { ...settings, crosshair: { ...settings.crosshair } };
     this.sound.updateSettings(settings);
+    this.viewmodel.setWeapon(this.settings.weaponModel);
     this.viewmodel.root.visible = this.settings.showViewmodel;
     if (prevFov !== this.settings.fov) {
       this.camera.fov = horizontalToVerticalFov(this.settings.fov, this.camera.aspect);

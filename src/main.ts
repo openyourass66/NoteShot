@@ -20,6 +20,7 @@ import {
   convertSensitivity,
   getSensitivityProfile,
 } from './game/sensitivity';
+import { DEFAULT_WEAPON_MODEL, WEAPON_MODELS, isWeaponModelId } from './game/viewmodel';
 import { generateLevel } from './level/generator';
 import type {
   CrosshairSettings,
@@ -39,6 +40,7 @@ import type {
   TargetSource,
   TimingCategory,
   TrackDifficulty,
+  WeaponModelId,
 } from './types';
 
 const SETTINGS_STORAGE_KEY = 'noteshot_settings_v1';
@@ -76,6 +78,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   dpi: 800,
   fov: 103,
   showViewmodel: true,
+  weaponModel: DEFAULT_WEAPON_MODEL,
   crosshair: { ...DEFAULT_CROSSHAIR },
   musicVolume: 0.72,
   sfxVolume: 0.9,
@@ -202,6 +205,7 @@ function loadSettings(): GameSettings {
       dpi: Math.round(clampNum(parsed.dpi, 200, 6400, DEFAULT_SETTINGS.dpi)),
       fov: Math.round(clampNum(parsed.fov, 70, 120, DEFAULT_SETTINGS.fov)),
       showViewmodel: typeof parsed.showViewmodel === 'boolean' ? parsed.showViewmodel : DEFAULT_SETTINGS.showViewmodel,
+      weaponModel: isWeaponModelId(parsed.weaponModel) ? parsed.weaponModel : DEFAULT_SETTINGS.weaponModel,
       crosshair: {
         style,
         size: Math.round(clampNum(ch.size, 4, 24, DEFAULT_CROSSHAIR.size)),
@@ -765,6 +769,22 @@ function renderAppShell(): HTMLElement {
               </div>
               <input id="set-viewmodel-toggle" type="checkbox" class="toggle-switch" checked />
             </label>
+
+            <div id="weapon-model-section" class="weapon-model-section">
+              <div class="settings-block-header">
+                <span>武器模型</span>
+                <span class="optional-tag">经典 CS 武器外观与后坐力手感</span>
+              </div>
+              <div id="weapon-model-group" class="weapon-model-grid">
+                ${WEAPON_MODELS.map(
+                  (w) =>
+                    `<button type="button" class="pill-btn weapon-pill-btn" data-weapon-model="${w.id}">
+                      <span class="weapon-pill-name">${w.label}</span>
+                      <span class="weapon-pill-cat">${w.category}</span>
+                    </button>`,
+                ).join('')}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1010,6 +1030,8 @@ function bootstrap(): void {
     setFovSlider: document.getElementById('set-fov-slider') as HTMLInputElement,
     setFovVal: document.getElementById('set-fov-val') as HTMLElement,
     setViewmodelToggle: document.getElementById('set-viewmodel-toggle') as HTMLInputElement,
+    weaponModelSection: document.getElementById('weapon-model-section') as HTMLElement,
+    weaponModelGroup: document.getElementById('weapon-model-group') as HTMLElement,
     crosshairPreviewBox: document.getElementById('crosshair-preview-box') as HTMLElement,
     crosshairPreview: document.getElementById('crosshair-preview') as HTMLElement,
     crosshairPreviewBgBtn: document.getElementById('crosshair-preview-bg-btn') as HTMLButtonElement,
@@ -1384,6 +1406,10 @@ function bootstrap(): void {
       btn.classList.toggle('active', Number(btn.dataset.dpi) === settings.dpi);
     });
     el.setViewmodelToggle.checked = settings.showViewmodel;
+    el.weaponModelSection.classList.toggle('is-muted', !settings.showViewmodel);
+    el.weaponModelGroup.querySelectorAll<HTMLButtonElement>('[data-weapon-model]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.weaponModel === settings.weaponModel);
+    });
 
     // Crosshair tab & live HUD crosshair
     el.crosshairStyleGroup.querySelectorAll<HTMLButtonElement>('[data-ch-style]').forEach((btn) => {
@@ -1493,6 +1519,17 @@ function bootstrap(): void {
 
   el.setViewmodelToggle.addEventListener('change', () => {
     settings.showViewmodel = el.setViewmodelToggle.checked;
+    syncSettingsUI();
+  });
+
+  el.weaponModelGroup.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-weapon-model]');
+    const nextWeapon = btn?.dataset.weaponModel as WeaponModelId | undefined;
+    if (!nextWeapon || !isWeaponModelId(nextWeapon) || nextWeapon === settings.weaponModel) return;
+    settings.weaponModel = nextWeapon;
+    if (!settings.showViewmodel) {
+      settings.showViewmodel = true;
+    }
     syncSettingsUI();
   });
 
