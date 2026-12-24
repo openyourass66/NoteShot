@@ -4,7 +4,11 @@ export type ArenaArchitectureId =
   | 'arctic_spire'
   | 'orbital_deck'
   | 'volcanic_forge'
-  | 'minimal_lab';
+  | 'minimal_lab'
+  | 'neon_torii'
+  | 'cathedral_vault'
+  | 'abyssal_dome'
+  | 'desert_monolith';
 
 export type ArenaPaletteId =
   | 'neon_cyber'
@@ -13,7 +17,12 @@ export type ArenaPaletteId =
   | 'molten_obsidian'
   | 'sakura_night'
   | 'emerald_matrix'
-  | 'studio_white';
+  | 'studio_white'
+  | 'royal_gilded'
+  | 'abyssal_tide'
+  | 'amethyst_void'
+  | 'acid_lime'
+  | 'solar_sand';
 
 export type ArenaAtmosphereId =
   | 'floating_motes'
@@ -21,7 +30,10 @@ export type ArenaAtmosphereId =
   | 'aurora_ribbons'
   | 'rising_embers'
   | 'digital_rain'
-  | 'orbit_rings';
+  | 'orbit_rings'
+  | 'drifting_petals'
+  | 'plasma_arcs'
+  | 'sonic_waves';
 
 export interface ArenaArchitectureMeta {
   id: ArenaArchitectureId;
@@ -139,6 +151,26 @@ export const ARENA_ARCHITECTURES: readonly ArenaArchitectureMeta[] = [
     name: '极简精密训练室',
     subtitle: '柔光顶灯带、精密刻度弧墙与电竞格栅',
   },
+  {
+    id: 'neon_torii',
+    name: '赛博鸟居庭院',
+    subtitle: '重檐霓虹鸟居、悬浮灯龛与光影参道',
+  },
+  {
+    id: 'cathedral_vault',
+    name: '光翼圣殿穹廊',
+    subtitle: '尖拱光肋穹顶、彩绘光窗与殿堂长廊',
+  },
+  {
+    id: 'abyssal_dome',
+    name: '深海穹顶回廊',
+    subtitle: '深潜耐压拱肋、荧光礁柱与海底焦散光束',
+  },
+  {
+    id: 'desert_monolith',
+    name: '星门金字塔遗址',
+    subtitle: '双侧黑曜方尖碑、悬空星环门与远丘光棱',
+  },
 ] as const;
 
 export const ARENA_ATMOSPHERES: readonly ArenaAtmosphereMeta[] = [
@@ -171,6 +203,21 @@ export const ARENA_ATMOSPHERES: readonly ArenaAtmosphereMeta[] = [
     id: 'orbit_rings',
     name: '轨环星屑',
     subtitle: '悬浮旋转的几何晶屑与脉冲天环',
+  },
+  {
+    id: 'drifting_petals',
+    name: '流光花瓣',
+    subtitle: '随风旋舞飘落的发光樱瓣与晶叶',
+  },
+  {
+    id: 'plasma_arcs',
+    name: '脉冲电弧',
+    subtitle: '双翼高压节点间跃动闪烁的等离子闪电',
+  },
+  {
+    id: 'sonic_waves',
+    name: '声波律动环',
+    subtitle: '自穹顶远端随节拍扩散的同心能量波纹',
   },
 ] as const;
 
@@ -509,8 +556,8 @@ export const ARENA_PALETTES: readonly ArenaPaletteSpec[] = [
     id: 'studio_white',
     name: '极简光室',
     isLight: true,
-    compatibleArchitectures: ['minimal_lab', 'arctic_spire', 'cyber_bay'],
-    compatibleAtmospheres: ['floating_motes', 'orbit_rings', 'aurora_ribbons', 'digital_rain'],
+    compatibleArchitectures: ['minimal_lab', 'arctic_spire', 'cyber_bay', 'cathedral_vault', 'neon_torii'],
+    compatibleAtmospheres: ['floating_motes', 'orbit_rings', 'aurora_ribbons', 'digital_rain', 'drifting_petals', 'sonic_waves'],
     sky: 0xdde6f2,
     fogColor: 0xdde6f2,
     fogNear: 18,
@@ -560,6 +607,283 @@ export const ARENA_PALETTES: readonly ArenaPaletteSpec[] = [
       accentGlow: 'rgba(2, 132, 199, 0.34)',
       bgCanvas: '#dde6f2',
       swatch: ['#dde6f2', '#004ec4', '#c8003e'],
+    },
+  },
+  {
+    id: 'royal_gilded',
+    name: '暗金奢华',
+    isLight: false,
+    sky: 0x0c0912,
+    fogColor: 0x120d1a,
+    fogNear: 15,
+    fogFar: 37,
+    floor: 0x0e0a14,
+    gridPrimary: 0xf5c542,
+    gridSecondary: 0x5c4218,
+    gridOpacity: 0.42,
+    wall: 0x15101f,
+    wallOpacity: 0.94,
+    guideLine: 0xc29b48,
+    guideOpacity: 0.24,
+    structurePrimary: 0x20182b,
+    structureSecondary: 0x543f22,
+    hemiSky: 0xffeec2,
+    hemiGround: 0x2b1d12,
+    hemiIntensity: 1.18,
+    dirColor: 0xfff3d4,
+    dirIntensity: 1.95,
+    exposure: 1.12,
+    stageCool: [0xf5c542, 0xb886ff],
+    stageWarm: [0xff9e2c, 0xff476f],
+    targets: {
+      melody: 0x38f2ff,
+      drum: 0xffc83d,
+      accentMelody: 0x99f8ff,
+      accentDrum: 0xff5a7a,
+      coreArmed: 0xfffdf2,
+      ringArmed: 0xfff5cc,
+      harmonic: 0x8ef5ff,
+      critFlash: 0xfff6b8,
+      shieldFlash: 0xffa62b,
+      missTracer: 0xf7e6c4,
+      ripples: [0xfff0ba, 0xf5c542, 0x38f2ff],
+    },
+    viewmodel: {
+      tierAccents: [0xf5c542, 0x38f2ff, 0xff9e2c, 0xff476f],
+      rimKeyColor: 0xfff0cc,
+      rimFillColor: 0xf5c542,
+      slideColor: 0x3b3242,
+      frameColor: 0x1e1924,
+      sightColor: 0xf5c542,
+    },
+    ui: {
+      accentPrimary: '#f5c542',
+      accentSecondary: '#38f2ff',
+      accentGlow: 'rgba(245, 197, 66, 0.35)',
+      bgCanvas: '#0c0912',
+      swatch: ['#0c0912', '#f5c542', '#38f2ff'],
+    },
+  },
+  {
+    id: 'abyssal_tide',
+    name: '深海蔚蓝',
+    isLight: false,
+    sky: 0x030e1c,
+    fogColor: 0x041326,
+    fogNear: 14,
+    fogFar: 35,
+    floor: 0x051526,
+    gridPrimary: 0x00d9ff,
+    gridSecondary: 0x0f4d78,
+    gridOpacity: 0.44,
+    wall: 0x071b30,
+    wallOpacity: 0.92,
+    guideLine: 0x3898c9,
+    guideOpacity: 0.24,
+    structurePrimary: 0x0d2842,
+    structureSecondary: 0x1b4f78,
+    hemiSky: 0xa6ecff,
+    hemiGround: 0x0c243d,
+    hemiIntensity: 1.22,
+    dirColor: 0xd9f7ff,
+    dirIntensity: 1.9,
+    exposure: 1.14,
+    stageCool: [0x00d9ff, 0x26f7c2],
+    stageWarm: [0xff5c8a, 0xffb84d],
+    targets: {
+      melody: 0x2ef7d4,
+      drum: 0xff5a8a,
+      accentMelody: 0x80fbff,
+      accentDrum: 0xffc857,
+      coreArmed: 0xf5ffff,
+      ringArmed: 0xd9fbff,
+      harmonic: 0x80ffea,
+      critFlash: 0xfff5b0,
+      shieldFlash: 0xffb703,
+      missTracer: 0xcceeff,
+      ripples: [0xc2fff5, 0x2ef7d4, 0x00d9ff],
+    },
+    viewmodel: {
+      tierAccents: [0x00d9ff, 0x2ef7d4, 0xffc857, 0xff5a8a],
+      rimKeyColor: 0xd1f4ff,
+      rimFillColor: 0x00d9ff,
+      slideColor: 0x244259,
+      frameColor: 0x112436,
+      sightColor: 0x2ef7d4,
+    },
+    ui: {
+      accentPrimary: '#00d9ff',
+      accentSecondary: '#2ef7d4',
+      accentGlow: 'rgba(0, 217, 255, 0.34)',
+      bgCanvas: '#030e1c',
+      swatch: ['#030e1c', '#00d9ff', '#ff5a8a'],
+    },
+  },
+  {
+    id: 'amethyst_void',
+    name: '紫晶深渊',
+    isLight: false,
+    sky: 0x0d061c,
+    fogColor: 0x120826,
+    fogNear: 15,
+    fogFar: 37,
+    floor: 0x0f0721,
+    gridPrimary: 0xc77dff,
+    gridSecondary: 0x4b227a,
+    gridOpacity: 0.45,
+    wall: 0x160b2e,
+    wallOpacity: 0.94,
+    guideLine: 0x9b6bd9,
+    guideOpacity: 0.24,
+    structurePrimary: 0x211140,
+    structureSecondary: 0x4b2780,
+    hemiSky: 0xe8ccff,
+    hemiGround: 0x261247,
+    hemiIntensity: 1.2,
+    dirColor: 0xf7e8ff,
+    dirIntensity: 1.92,
+    exposure: 1.13,
+    stageCool: [0xc77dff, 0x34f5c5],
+    stageWarm: [0xff5ca8, 0xffc857],
+    targets: {
+      melody: 0x34f5c5,
+      drum: 0xff5ca8,
+      accentMelody: 0x99ffe6,
+      accentDrum: 0xffd166,
+      coreArmed: 0xfcf7ff,
+      ringArmed: 0xf0e0ff,
+      harmonic: 0x8effe2,
+      critFlash: 0xfff5b0,
+      shieldFlash: 0xffb703,
+      missTracer: 0xe6d4ff,
+      ripples: [0xebd6ff, 0xc77dff, 0x34f5c5],
+    },
+    viewmodel: {
+      tierAccents: [0xc77dff, 0x34f5c5, 0xffd166, 0xff5ca8],
+      rimKeyColor: 0xf0d9ff,
+      rimFillColor: 0xc77dff,
+      slideColor: 0x3b2c59,
+      frameColor: 0x1e1533,
+      sightColor: 0x34f5c5,
+    },
+    ui: {
+      accentPrimary: '#c77dff',
+      accentSecondary: '#34f5c5',
+      accentGlow: 'rgba(199, 125, 255, 0.36)',
+      bgCanvas: '#0d061c',
+      swatch: ['#0d061c', '#c77dff', '#34f5c5'],
+    },
+  },
+  {
+    id: 'acid_lime',
+    name: '赛博酸橙',
+    isLight: false,
+    sky: 0x090f08,
+    fogColor: 0x0c140b,
+    fogNear: 15,
+    fogFar: 36,
+    floor: 0x0b120a,
+    gridPrimary: 0xc6ff00,
+    gridSecondary: 0x3c5e12,
+    gridOpacity: 0.44,
+    wall: 0x111a10,
+    wallOpacity: 0.95,
+    guideLine: 0x7ea832,
+    guideOpacity: 0.24,
+    structurePrimary: 0x192617,
+    structureSecondary: 0x395424,
+    hemiSky: 0xe6ffba,
+    hemiGround: 0x1e2e14,
+    hemiIntensity: 1.18,
+    dirColor: 0xf4ffe0,
+    dirIntensity: 1.9,
+    exposure: 1.12,
+    stageCool: [0xc6ff00, 0x00f5d4],
+    stageWarm: [0xff2e88, 0xffbe0b],
+    targets: {
+      melody: 0xc6ff00,
+      drum: 0xff3d8b,
+      accentMelody: 0x00f5d4,
+      accentDrum: 0xffc83d,
+      coreArmed: 0xfbfff0,
+      ringArmed: 0xf0ffc4,
+      harmonic: 0x80ffe8,
+      critFlash: 0xfff5b0,
+      shieldFlash: 0xffb703,
+      missTracer: 0xe5ffc2,
+      ripples: [0xefffb8, 0xc6ff00, 0x00f5d4],
+    },
+    viewmodel: {
+      tierAccents: [0xc6ff00, 0x00f5d4, 0xffbe0b, 0xff2e88],
+      rimKeyColor: 0xebffcc,
+      rimFillColor: 0xc6ff00,
+      slideColor: 0x33402e,
+      frameColor: 0x1a2118,
+      sightColor: 0xc6ff00,
+    },
+    ui: {
+      accentPrimary: '#c6ff00',
+      accentSecondary: '#ff3d8b',
+      accentGlow: 'rgba(198, 255, 0, 0.34)',
+      bgCanvas: '#090f08',
+      swatch: ['#090f08', '#c6ff00', '#ff3d8b'],
+    },
+  },
+  {
+    id: 'solar_sand',
+    name: '暖阳沙丘',
+    isLight: true,
+    compatibleArchitectures: ['desert_monolith', 'minimal_lab', 'cathedral_vault', 'neon_torii'],
+    compatibleAtmospheres: ['floating_motes', 'drifting_petals', 'sonic_waves', 'orbit_rings'],
+    sky: 0xebe2d0,
+    fogColor: 0xebe2d0,
+    fogNear: 18,
+    fogFar: 44,
+    floor: 0xdccfb8,
+    gridPrimary: 0xc26d2d,
+    gridSecondary: 0xa6947a,
+    gridOpacity: 0.4,
+    wall: 0xe6dcc8,
+    wallOpacity: 0.96,
+    guideLine: 0x8a765c,
+    guideOpacity: 0.3,
+    structurePrimary: 0xc9b99e,
+    structureSecondary: 0x967e5d,
+    hemiSky: 0xfff9ed,
+    hemiGround: 0xb8a386,
+    hemiIntensity: 1.45,
+    dirColor: 0xfff4de,
+    dirIntensity: 1.48,
+    exposure: 1.0,
+    stageCool: [0x0f62a8, 0xc26d2d],
+    stageWarm: [0xc83e2b, 0xd97706],
+    targets: {
+      melody: 0x0a499e,
+      drum: 0xa81332,
+      accentMelody: 0x0e7490,
+      accentDrum: 0xc2410c,
+      coreArmed: 0xfff8d6,
+      ringArmed: 0x1c1917,
+      harmonic: 0x0369a1,
+      critFlash: 0xd97706,
+      shieldFlash: 0xb45309,
+      missTracer: 0x44403c,
+      ripples: [0x0f62a8, 0xc26d2d, 0xa81332],
+    },
+    viewmodel: {
+      tierAccents: [0x0f62a8, 0xc26d2d, 0xd97706, 0xa81332],
+      rimKeyColor: 0xfff7e6,
+      rimFillColor: 0xe6b88a,
+      slideColor: 0x57534e,
+      frameColor: 0x292524,
+      sightColor: 0x0f62a8,
+    },
+    ui: {
+      accentPrimary: '#c26d2d',
+      accentSecondary: '#0a499e',
+      accentGlow: 'rgba(194, 109, 45, 0.34)',
+      bgCanvas: '#ebe2d0',
+      swatch: ['#ebe2d0', '#c26d2d', '#0a499e'],
     },
   },
 ] as const;

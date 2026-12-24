@@ -649,6 +649,331 @@ function buildMinimalLab(
   reactive.push({ material: barMat, side: 0, baseOpacity: 0.65, pulseBoost: 0.65 });
 }
 
+function buildNeonTorii(
+  root: THREE.Group,
+  palette: ArenaPaletteSpec,
+  reactive: ReactiveEntry[],
+  updaters: CustomUpdater[],
+): void {
+  addStandardFloor(root, palette, 44);
+  addCurvedWall(root, palette, palette.isLight ? 0.72 : 0.46, 10, 0.8);
+  addElevationGuides(root, palette, 9, false);
+
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: palette.structurePrimary,
+    roughness: 0.48,
+    metalness: 0.28,
+  });
+
+  // Layered glowing torii gates stepping back along the approach path
+  const gates: THREE.Group[] = [];
+  for (let g = 0; g < 3; g++) {
+    const gate = new THREE.Group();
+    const z = -6.8 - g * 3.4;
+    const halfSpan = 4.6 + g * 1.15;
+    const height = 7.4 + g * 0.9;
+    const sideIdx = (g % 2) as 0 | 1;
+
+    for (const sign of [-1, 1]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, height, 12), pillarMat.clone());
+      col.position.set(sign * halfSpan, -4.2 + height / 2, z);
+      gate.add(col);
+    }
+
+    const topBeamMat = makeGlowMat(palette.stageCool[sideIdx], palette.isLight ? 0.8 : 0.88, palette);
+    const kasagi = new THREE.Mesh(new THREE.BoxGeometry(halfSpan * 2 + 2.4, 0.28, 0.36), topBeamMat);
+    kasagi.position.set(0, -4.2 + height + 0.14, z);
+    gate.add(kasagi);
+    reactive.push({ material: topBeamMat, side: sideIdx, baseOpacity: 0.92, pulseBoost: 0.75 });
+
+    const nukiMat = makeGlowMat(palette.stageWarm[sideIdx], palette.isLight ? 0.65 : 0.72, palette);
+    const nuki = new THREE.Mesh(new THREE.BoxGeometry(halfSpan * 2 + 1.2, 0.16, 0.24), nukiMat);
+    nuki.position.set(0, -4.2 + height - 0.88, z);
+    gate.add(nuki);
+    reactive.push({ material: nukiMat, side: sideIdx, baseOpacity: 0.8, pulseBoost: 0.85 });
+
+    root.add(gate);
+    gates.push(gate);
+  }
+  pillarMat.dispose();
+
+  // Floating shrine lanterns flanking the arena
+  const lanterns: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
+  [-0.78, -0.58, 0.58, 0.78].forEach((yaw, idx) => {
+    const sideIdx: 0 | 1 = idx < 2 ? 0 : 1;
+    const lantern = new THREE.Group();
+    const pos = arcPosition(yaw, 0, 12.6);
+    const baseY = idx % 2 === 0 ? 1.8 : -0.6;
+    lantern.position.set(pos.x, baseY, pos.z);
+
+    const coreMat = makeGlowMat(palette.stageWarm[sideIdx], 0.85, palette);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), coreMat);
+    lantern.add(core);
+    reactive.push({ material: coreMat, side: sideIdx, baseOpacity: 0.9, pulseBoost: 0.9, targetObject: core, pulseScaleAll: 0.18 });
+
+    const frameMat = new THREE.LineBasicMaterial({
+      color: palette.stageCool[sideIdx],
+      transparent: true,
+      opacity: 0.75,
+      blending: fxBlend(palette),
+      depthWrite: false,
+    });
+    const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.76, 1.05, 0.76)), frameMat);
+    lantern.add(frame);
+    reactive.push({ material: frameMat, side: sideIdx, baseOpacity: 0.78, pulseBoost: 0.65 });
+
+    root.add(lantern);
+    lanterns.push({ group: lantern, baseY, phase: idx * 1.4 });
+  });
+
+  // Central approach stepping-stone light path
+  for (let i = 0; i < 5; i++) {
+    const mat = makeGlowMat(palette.stageCool[i % 2], palette.isLight ? 0.45 : 0.4, palette, THREE.DoubleSide);
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.35), mat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(0, -4.185, -3.5 - i * 2.1);
+    root.add(pad);
+    reactive.push({ material: mat, side: (i % 2) as 0 | 1, baseOpacity: 0.52, pulseBoost: 0.7 });
+  }
+
+  updaters.push((ctx) => {
+    lanterns.forEach((item) => {
+      item.group.position.y = item.baseY + Math.sin(ctx.seconds * 1.1 + item.phase) * 0.22 + ctx.pulse * 0.1;
+      item.group.rotation.y = ctx.seconds * 0.45 + item.phase;
+    });
+    gates.forEach((gate, idx) => {
+      gate.scale.set(1 + ctx.pulse * (0.014 + idx * 0.005), 1, 1);
+    });
+  });
+}
+
+function buildCathedralVault(
+  root: THREE.Group,
+  palette: ArenaPaletteSpec,
+  reactive: ReactiveEntry[],
+  updaters: CustomUpdater[],
+): void {
+  addStandardFloor(root, palette, 48);
+  addCurvedWall(root, palette, palette.wallOpacity * 0.92, 11.2, 1.1);
+  addElevationGuides(root, palette, 10, false);
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: palette.structurePrimary,
+    roughness: 0.65,
+    metalness: 0.22,
+  });
+
+  // Tall Gothic flank columns with glowing lancet stained-glass panels
+  [-0.92, -0.74, -0.58, 0.58, 0.74, 0.92].forEach((yaw, idx) => {
+    const sideIdx: 0 | 1 = idx < 3 ? 0 : 1;
+    const pos = arcPosition(yaw, 0, 13.55);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 10.6, 8), stoneMat.clone());
+    col.position.set(pos.x, 0.9, pos.z);
+    root.add(col);
+
+    const glassMat = makeGlowMat(palette.stageCool[sideIdx], palette.isLight ? 0.42 : 0.36, palette, THREE.DoubleSide);
+    const lancet = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 7.6), glassMat);
+    const glassPos = arcPosition(yaw + (sideIdx === 0 ? 0.06 : -0.06), 0, 13.75);
+    placeOnWall(lancet, new THREE.Vector3(glassPos.x, 0.7, glassPos.z));
+    root.add(lancet);
+    reactive.push({ material: glassMat, side: sideIdx, baseOpacity: 0.48, pulseBoost: 0.85 });
+  });
+  stoneMat.dispose();
+
+  // Vaulted pointed light ribs arching overhead
+  const vaults: THREE.Group[] = [];
+  for (let i = 0; i < 4; i++) {
+    const vault = new THREE.Group();
+    const z = -5.2 - i * 2.8;
+    const mat = makeGlowMat(palette.stageCool[i % 2], 0.58, palette);
+    const leftRib = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.06, 8, 32, Math.PI * 0.46), mat);
+    leftRib.position.set(1.2, -0.8, z);
+    leftRib.rotation.z = Math.PI * 0.52;
+    vault.add(leftRib);
+
+    const rightRib = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.06, 8, 32, Math.PI * 0.46), mat);
+    rightRib.position.set(-1.2, -0.8, z);
+    rightRib.rotation.z = Math.PI * 0.02;
+    vault.add(rightRib);
+
+    root.add(vault);
+    vaults.push(vault);
+    reactive.push({ material: mat, side: (i % 2) as 0 | 1, baseOpacity: 0.68, pulseBoost: 0.75 });
+  }
+
+  // Radiant rose window mandala suspended high in the far apse
+  const roseGroup = new THREE.Group();
+  roseGroup.position.set(0, 4.6, -15.2);
+  [1.2, 2.0, 2.8].forEach((r, idx) => {
+    const mat = makeGlowMat(palette.stageCool[idx % 2], 0.52, palette, THREE.DoubleSide);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.055, r, idx === 0 ? 8 : 12), mat);
+    roseGroup.add(ring);
+    reactive.push({ material: mat, side: (idx % 2) as 0 | 1, baseOpacity: 0.65 - idx * 0.1, pulseBoost: 0.8 });
+  });
+  root.add(roseGroup);
+
+  updaters.push((ctx) => {
+    roseGroup.rotation.z = ctx.seconds * 0.12;
+    roseGroup.scale.setScalar(1 + ctx.pulse * 0.065);
+    vaults.forEach((v, idx) => {
+      v.position.y = Math.sin(ctx.seconds * 0.6 + idx * 0.5) * 0.08;
+    });
+  });
+}
+
+function buildAbyssalDome(
+  root: THREE.Group,
+  palette: ArenaPaletteSpec,
+  reactive: ReactiveEntry[],
+  updaters: CustomUpdater[],
+): void {
+  addStandardFloor(root, palette, 42);
+  addCurvedWall(root, palette, palette.isLight ? 0.55 : 0.36, 10.6, 0.9);
+  addElevationGuides(root, palette, 9, false);
+
+  // Curved pressure-dome structural ribs spanning overhead
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: palette.structurePrimary,
+    roughness: 0.35,
+    metalness: 0.55,
+  });
+  for (let i = 0; i < 4; i++) {
+    const z = -5.8 - i * 3.0;
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(7.8 + i * 0.65, 0.15, 8, 48, Math.PI), hullMat.clone());
+    rib.position.set(0, -2.4, z);
+    root.add(rib);
+
+    const sealMat = makeGlowMat(palette.stageCool[i % 2], 0.62, palette);
+    const seal = new THREE.Mesh(new THREE.TorusGeometry(7.55 + i * 0.65, 0.045, 8, 48, Math.PI), sealMat);
+    seal.position.set(0, -2.4, z);
+    root.add(seal);
+    reactive.push({ material: sealMat, side: (i % 2) as 0 | 1, baseOpacity: 0.72, pulseBoost: 0.75 });
+  }
+  hullMat.dispose();
+
+  // Bioluminescent coral/kelp monolith spires along the flanks
+  const fronds: Array<{ mesh: THREE.Mesh; baseRotZ: number; phase: number }> = [];
+  [-0.86, -0.7, -0.58, 0.58, 0.7, 0.86].forEach((yaw, idx) => {
+    const sideIdx: 0 | 1 = idx < 3 ? 0 : 1;
+    const h = 4.6 + (idx % 3) * 1.5;
+    const pos = arcPosition(yaw, 0, 12.9 + (idx % 2) * 0.8);
+    const mat = makeGlowMat(palette.stageCool[sideIdx], 0.52, palette);
+    const frond = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.36, h, 7), mat);
+    frond.position.set(pos.x, -4.2 + h * 0.48, pos.z);
+    const baseRotZ = (sideIdx === 0 ? -1 : 1) * 0.08;
+    frond.rotation.z = baseRotZ;
+    root.add(frond);
+    fronds.push({ mesh: frond, baseRotZ, phase: idx * 1.1 });
+    reactive.push({ material: mat, side: sideIdx, baseOpacity: 0.65, pulseBoost: 0.85 });
+  });
+
+  // Descending underwater caustic light shafts
+  const shafts: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  for (let i = -2; i <= 2; i++) {
+    const shaftMat = makeGlowMat(palette.stageCool[Math.abs(i) % 2], palette.isLight ? 0.16 : 0.14, palette, THREE.DoubleSide);
+    const shaft = new THREE.Mesh(new THREE.ConeGeometry(1.5, 11.5, 12, 1, true), shaftMat);
+    shaft.position.set(i * 3.4, 2.2, -13.2 - Math.abs(i) * 1.2);
+    shaft.rotation.z = i * 0.06;
+    root.add(shaft);
+    shafts.push({ mesh: shaft, phase: i * 0.9 });
+    reactive.push({ material: shaftMat, side: (Math.abs(i) % 2) as 0 | 1, baseOpacity: 0.22, pulseBoost: 0.6 });
+  }
+
+  updaters.push((ctx) => {
+    fronds.forEach((f) => {
+      f.mesh.rotation.z = f.baseRotZ + Math.sin(ctx.seconds * 1.15 + f.phase) * 0.07;
+    });
+    shafts.forEach((s) => {
+      s.mesh.rotation.y = ctx.seconds * 0.2 + s.phase;
+      s.mesh.scale.set(1 + Math.sin(ctx.seconds * 0.9 + s.phase) * 0.1 + ctx.pulse * 0.08, 1, 1);
+    });
+  });
+}
+
+function buildDesertMonolith(
+  root: THREE.Group,
+  palette: ArenaPaletteSpec,
+  reactive: ReactiveEntry[],
+  updaters: CustomUpdater[],
+): void {
+  addStandardFloor(root, palette, 38);
+  addCurvedWall(root, palette, palette.isLight ? 0.68 : 0.4, 10, 0.8);
+  addElevationGuides(root, palette, 9, false);
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: palette.structurePrimary,
+    roughness: 0.78,
+    metalness: 0.18,
+    flatShading: true,
+  });
+
+  // Flanking obelisk monoliths & distant stepped pyramids
+  const pyramids: Array<[number, number, number, number, 0 | 1]> = [
+    [-11.5, -18.5, 4.6, 7.2, 0],
+    [11.5, -18.5, 4.6, 7.2, 1],
+    [-16.2, -23.0, 6.0, 9.4, 0],
+    [16.2, -23.0, 6.0, 9.4, 1],
+  ];
+  pyramids.forEach(([x, z, r, h, sideIdx]) => {
+    const geom = new THREE.ConeGeometry(r, h, 4);
+    const pyr = new THREE.Mesh(geom, stoneMat.clone());
+    pyr.position.set(x, -4.2 + h / 2, z);
+    pyr.rotation.y = Math.PI / 4;
+    root.add(pyr);
+
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: palette.stageCool[sideIdx],
+      transparent: true,
+      opacity: palette.isLight ? 0.55 : 0.72,
+      blending: fxBlend(palette),
+      depthWrite: false,
+    });
+    const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geom), edgeMat);
+    wire.position.copy(pyr.position);
+    wire.rotation.copy(pyr.rotation);
+    root.add(wire);
+    reactive.push({ material: edgeMat, side: sideIdx, baseOpacity: 0.78, pulseBoost: 0.75 });
+  });
+
+  // Twin foreground obelisks with glowing glyph bands
+  [-0.68, 0.68].forEach((yaw, idx) => {
+    const sideIdx = idx as 0 | 1;
+    const pos = arcPosition(yaw, 0, 13.3);
+    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 8.2, 4), stoneMat.clone());
+    obelisk.position.set(pos.x, -0.1, pos.z);
+    obelisk.rotation.y = Math.PI / 4;
+    root.add(obelisk);
+
+    const bandMat = makeGlowMat(palette.stageWarm[sideIdx], 0.85, palette);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.12, 6.6, 0.12), bandMat);
+    const bandPos = arcPosition(yaw, 0, 12.85);
+    placeOnWall(band, new THREE.Vector3(bandPos.x, -0.1, bandPos.z));
+    root.add(band);
+    reactive.push({ material: bandMat, side: sideIdx, baseOpacity: 0.88, pulseBoost: 0.9, targetObject: band, pulseScaleX: 0.35 });
+  });
+  stoneMat.dispose();
+
+  // Levitating stargate ring portal beyond the firing arc
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(0, 2.2, -21.5);
+  const outerRingMat = makeGlowMat(palette.stageCool[0], 0.72, palette, THREE.DoubleSide);
+  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.14, 10, 64), outerRingMat);
+  gateGroup.add(outerRing);
+  reactive.push({ material: outerRingMat, side: 0, baseOpacity: 0.8, pulseBoost: 0.7 });
+
+  const innerRingMat = makeGlowMat(palette.stageWarm[1], 0.55, palette, THREE.DoubleSide);
+  const innerRing = new THREE.Mesh(new THREE.RingGeometry(4.65, 4.95, 12), innerRingMat);
+  gateGroup.add(innerRing);
+  reactive.push({ material: innerRingMat, side: 1, baseOpacity: 0.68, pulseBoost: 0.85 });
+  root.add(gateGroup);
+
+  updaters.push((ctx) => {
+    innerRing.rotation.z = ctx.seconds * 0.22;
+    gateGroup.position.y = 2.2 + Math.sin(ctx.seconds * 0.7) * 0.25;
+    gateGroup.scale.setScalar(1 + ctx.pulse * 0.045);
+  });
+}
+
 /* =========================
    ATMOSPHERES (6 distinct)
    ========================= */
@@ -908,6 +1233,163 @@ function buildAtmosphere(
     return;
   }
 
+  if (atmosphere.id === 'drifting_petals') {
+    const count = 42;
+    const petalGeom = new THREE.PlaneGeometry(0.24, 0.13);
+    const petalGroup = new THREE.Group();
+    const petals: Array<{
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      yaw: number;
+      radius: number;
+      y: number;
+      fallSpeed: number;
+      swayFreq: number;
+      phase: number;
+      side: 0 | 1;
+    }> = [];
+    for (let i = 0; i < count; i++) {
+      const side = (i % 2) as 0 | 1;
+      const yaw = (side === 0 ? -1 : 1) * (0.32 + ((i * 0.23) % 0.76));
+      const radius = 9.8 + (i % 7) * 0.7;
+      const y = -3.8 + ((i * 0.83) % 10.6);
+      const mat = makeGlowMat(palette.stageWarm[side], palette.isLight ? 0.58 : 0.65, palette, THREE.DoubleSide);
+      const mesh = new THREE.Mesh(petalGeom.clone(), mat);
+      petalGroup.add(mesh);
+      petals.push({
+        mesh,
+        mat,
+        yaw,
+        radius,
+        y,
+        fallSpeed: 0.48 + (i % 5) * 0.14,
+        swayFreq: 0.9 + (i % 4) * 0.28,
+        phase: i * 1.17,
+        side,
+      });
+    }
+    petalGeom.dispose();
+    root.add(petalGroup);
+
+    updaters.push((ctx, coolA, coolB, warmA, warmB, intensity) => {
+      const wind = 1 + ctx.energy * 0.7;
+      petals.forEach((p) => {
+        p.y -= ctx.dt * p.fallSpeed * wind;
+        if (p.y < -4.2) p.y = 6.6;
+        const yaw = p.yaw + Math.sin(ctx.seconds * p.swayFreq + p.phase) * 0.085;
+        p.mesh.position.set(p.radius * Math.sin(yaw), p.y, -p.radius * Math.cos(yaw));
+        p.mesh.rotation.set(
+          ctx.seconds * 1.1 + p.phase,
+          ctx.seconds * 0.85 + p.phase * 0.7,
+          Math.sin(ctx.seconds * 1.4 + p.phase) * 0.8,
+        );
+        p.mesh.scale.setScalar(0.9 + ctx.pulse * 0.28);
+        const cool = p.side === 0 ? coolA : coolB;
+        const warm = p.side === 0 ? warmA : warmB;
+        p.mat.color.copy(warm).lerp(cool, 0.3 * (1 - ctx.energy));
+        p.mat.opacity = Math.min(0.88, (palette.isLight ? 0.42 : 0.34) + intensity * 0.62);
+      });
+    });
+    return;
+  }
+
+  if (atmosphere.id === 'plasma_arcs') {
+    const arcCount = 10;
+    const segs = 10;
+    const arcs: Array<{
+      line: THREE.Line;
+      mat: THREE.LineBasicMaterial;
+      side: 0 | 1;
+      yawA: number;
+      yawB: number;
+      yA: number;
+      yB: number;
+      radius: number;
+      phase: number;
+    }> = [];
+    for (let i = 0; i < arcCount; i++) {
+      const side = (i % 2) as 0 | 1;
+      const sign = side === 0 ? -1 : 1;
+      const yawA = sign * (0.58 + (i % 3) * 0.12);
+      const yawB = yawA + sign * 0.14;
+      const yA = -2.2 + (i % 5) * 1.65;
+      const yB = yA + 1.1 + (i % 2) * 0.7;
+      const radius = 12.2 + (i % 3) * 0.55;
+      const coords = new Float32Array((segs + 1) * 3);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(coords, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: palette.stageCool[side],
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+        blending,
+      });
+      const line = new THREE.Line(geom, mat);
+      root.add(line);
+      arcs.push({ line, mat, side, yawA, yawB, yA, yB, radius, phase: i * 2.3 });
+    }
+
+    updaters.push((ctx, coolA, coolB, warmA, warmB, intensity) => {
+      const stepTime = Math.floor(ctx.seconds * 14);
+      arcs.forEach((a, idx) => {
+        const attr = a.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const jitterAmp = 0.24 + ctx.pulse * 0.36 + ctx.energy * 0.2;
+        for (let s = 0; s <= segs; s++) {
+          const t = s / segs;
+          const endMask = Math.sin(t * Math.PI);
+          const yaw = lerp(a.yawA, a.yawB, t);
+          const hash = Math.sin(stepTime * 12.9898 + idx * 78.233 + s * 37.719 + a.phase);
+          const hash2 = Math.cos(stepTime * 9.31 + idx * 41.1 + s * 19.7);
+          const x = a.radius * Math.sin(yaw) + hash * jitterAmp * endMask;
+          const y = lerp(a.yA, a.yB, t) + hash2 * jitterAmp * 0.85 * endMask;
+          const z = -a.radius * Math.cos(yaw) + hash * jitterAmp * 0.5 * endMask;
+          attr.setXYZ(s, x, y, z);
+        }
+        attr.needsUpdate = true;
+        const cool = a.side === 0 ? coolA : coolB;
+        const warm = a.side === 0 ? warmA : warmB;
+        a.mat.color.copy(cool).lerp(warm, ctx.energy * 0.75 + ctx.pulse * 0.25);
+        a.mat.opacity = Math.min(0.95, 0.22 + ctx.pulse * 0.65 + intensity * 0.35);
+      });
+    });
+    return;
+  }
+
+  if (atmosphere.id === 'sonic_waves') {
+    const waveCount = 5;
+    const waves: Array<{
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      offset: number;
+      side: 0 | 1;
+    }> = [];
+    for (let i = 0; i < waveCount; i++) {
+      const side = (i % 2) as 0 | 1;
+      const mat = makeGlowMat(palette.stageCool[side], 0.45, palette, THREE.DoubleSide);
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.0, 64), mat);
+      mesh.position.set(0, 0.9, -15.6);
+      root.add(mesh);
+      waves.push({ mesh, mat, offset: i / waveCount, side });
+    }
+
+    updaters.push((ctx, coolA, coolB, warmA, warmB, intensity) => {
+      const speed = 0.28 + ctx.energy * 0.16;
+      waves.forEach((w) => {
+        const phase = (ctx.seconds * speed + w.offset) % 1;
+        const radius = 1.6 + phase * 11.5;
+        w.mesh.scale.setScalar(radius + ctx.pulse * 0.45);
+        w.mesh.position.z = -15.8 + phase * 3.2;
+        const envelope = Math.sin(phase * Math.PI);
+        const cool = w.side === 0 ? coolA : coolB;
+        const warm = w.side === 0 ? warmA : warmB;
+        w.mat.color.copy(cool).lerp(warm, ctx.energy);
+        w.mat.opacity = Math.min(0.75, envelope * ((palette.isLight ? 0.35 : 0.25) + intensity * 0.58));
+      });
+    });
+    return;
+  }
+
   // orbit_rings: elevated celestial pulse rings + rotating crystal shards along the flanks
   const skyRings = new THREE.Group();
   skyRings.position.set(0, 5.6, -12.2);
@@ -987,6 +1469,18 @@ export function buildArena(scene: THREE.Scene, combo: ArenaThemeCombo): ArenaHan
       break;
     case 'minimal_lab':
       buildMinimalLab(root, palette, reactive);
+      break;
+    case 'neon_torii':
+      buildNeonTorii(root, palette, reactive, updaters);
+      break;
+    case 'cathedral_vault':
+      buildCathedralVault(root, palette, reactive, updaters);
+      break;
+    case 'abyssal_dome':
+      buildAbyssalDome(root, palette, reactive, updaters);
+      break;
+    case 'desert_monolith':
+      buildDesertMonolith(root, palette, reactive, updaters);
       break;
   }
 

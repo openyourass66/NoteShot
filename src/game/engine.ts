@@ -134,6 +134,11 @@ export class GameEngine {
   private songTime = 0;
   private yaw = 0;
   private pitch = 0;
+  private showcaseYaw = 0;
+  private showcasePitch = 0;
+  private lobbyMouseX = 0;
+  private lobbyMouseY = 0;
+  private lobbyPulseProvider: (() => { active: boolean; pulse: number; energy: number; bpm: number }) | null = null;
   private shake = 0;
   private energy = 0;
   private locked = false;
@@ -175,6 +180,17 @@ export class GameEngine {
 
   getTheme(): ArenaThemeCombo {
     return this.theme;
+  }
+
+  setLobbyMouse(normX: number, normY: number): void {
+    this.lobbyMouseX = clamp(normX, -1, 1);
+    this.lobbyMouseY = clamp(normY, -1, 1);
+  }
+
+  setLobbyPulseProvider(
+    provider: (() => { active: boolean; pulse: number; energy: number; bpm: number }) | null,
+  ): void {
+    this.lobbyPulseProvider = provider;
   }
 
   setTheme(combo: ArenaThemeCombo): ArenaThemeCombo {
@@ -829,19 +845,33 @@ export class GameEngine {
     }
     if (this.disposed) return;
     const seconds = timestamp / 1000;
+    const lobbyTelemetry = this.screen === 'menu' ? this.lobbyPulseProvider?.() : undefined;
     const energyLevel = this.screen === 'playing' ? this.sectionAt(this.songTime)?.energyLevel : undefined;
-    const energy = energyLevel === 'high' ? 1 : energyLevel === 'mid' ? 0.4 : 0;
-    this.energy = lerp(this.energy, energy, 1 - Math.exp(-dt * 3.4));
-    const beatSeconds = 60 / (this.bundle?.level.bpm || 120);
-    const beatTime = this.screen === 'menu' ? seconds * 0.26 : this.songTime;
+    const targetEnergy = this.screen === 'menu'
+      ? (lobbyTelemetry?.active ? lobbyTelemetry.energy : 0.18 + (Math.sin(seconds * 0.45) * 0.5 + 0.5) * 0.14)
+      : (energyLevel === 'high' ? 1 : energyLevel === 'mid' ? 0.4 : 0);
+    this.energy = lerp(this.energy, targetEnergy, 1 - Math.exp(-dt * 3.8));
+    const beatSeconds = 60 / (this.screen === 'menu' ? (lobbyTelemetry?.bpm || 108) : (this.bundle?.level.bpm || 120));
+    const beatTime = this.screen === 'menu' ? seconds * 0.52 : this.songTime;
     const beat = beatTime / beatSeconds;
-    const pulse = (1 - beat % 1) ** 3 * (Math.floor(beat) % 4 === 0 ? 1 : 0.55);
+    const fallbackPulse = (1 - beat % 1) ** 3 * (Math.floor(beat) % 4 === 0 ? 1 : 0.55);
+    const pulse = this.screen === 'menu' && lobbyTelemetry?.active ? lobbyTelemetry.pulse : fallbackPulse;
     const tier = this.scoring?.getComboTier() ?? 0;
     this.arena.update({ dt, seconds, pulse, energy: this.energy, comboTier: tier });
     this.animateEffects(dt, timestamp);
     this.viewmodel.update(dt, seconds, tier, pulse);
     this.shake *= Math.exp(-dt * 24);
-    this.camera.rotation.set(this.pitch, -this.yaw, this.shake * Math.sin(seconds * 87), 'YXZ');
+    if (this.screen === 'menu') {
+      const targetYaw = Math.sin(seconds * 0.24) * 0.15 + this.lobbyMouseX * 0.15;
+      const targetPitch = Math.sin(seconds * 0.18 + 0.8) * 0.045 + 0.015 - this.lobbyMouseY * 0.085;
+      const smooth = 1 - Math.exp(-dt * 3.5);
+      this.showcaseYaw = lerp(this.showcaseYaw, targetYaw, smooth);
+      this.showcasePitch = lerp(this.showcasePitch, targetPitch, smooth);
+      const roll = Math.sin(seconds * 0.21) * 0.012 - this.lobbyMouseX * 0.014;
+      this.camera.rotation.set(this.showcasePitch, -this.showcaseYaw, roll, 'YXZ');
+    } else {
+      this.camera.rotation.set(this.pitch, -this.yaw, this.shake * Math.sin(seconds * 87), 'YXZ');
+    }
     this.renderer.render(this.scene, this.camera);
   };
 }

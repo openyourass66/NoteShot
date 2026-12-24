@@ -1,6 +1,7 @@
 import './style.css';
 import { analyzeAudioBuffer } from './audio/analyzer';
 import { BUILTIN_TRACKS, generateBuiltinTrack } from './audio/builtinTracks';
+import { LobbyBgmEngine } from './audio/lobbyBgm';
 import { parseNoteFlowArchive, parseNoteFlowJson } from './audio/noteflowImport';
 import {
   DEFAULT_PRACTICE_CONFIG,
@@ -31,6 +32,23 @@ import type {
 
 const SETTINGS_STORAGE_KEY = 'noteshot_settings_v1';
 const PRACTICE_STORAGE_KEY = 'noteshot_practice_v1';
+const LOBBY_BGM_MUTED_KEY = 'noteshot_lobby_bgm_muted_v1';
+
+function loadLobbyBgmMuted(): boolean {
+  try {
+    return localStorage.getItem(LOBBY_BGM_MUTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveLobbyBgmMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(LOBBY_BGM_MUTED_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const DEFAULT_SETTINGS: GameSettings = {
   sensitivity: 1.0,
@@ -196,6 +214,14 @@ function renderAppShell(): HTMLElement {
     <!-- Title / Start Screen Overlay -->
     <div id="title-overlay" class="title-screen" aria-label="NoteShot 开始界面">
       <div class="title-scrim" aria-hidden="true"></div>
+      <div class="title-aurora-glow" aria-hidden="true"></div>
+      <div class="title-mouse-glow" aria-hidden="true"></div>
+      <div class="title-scanline" aria-hidden="true"></div>
+      <div class="title-particles" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+
       <div class="title-content">
         <div class="title-eyebrow">
           <svg class="title-emblem" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
@@ -278,6 +304,42 @@ function renderAppShell(): HTMLElement {
           <span>支持 .noteflow / MP3 / WAV</span>
         </div>
       </div>
+
+      <!-- Right-side Beat-Reactive Target Reticle Showcase -->
+      <div class="title-stage-reticle" aria-hidden="true">
+        <div class="reticle-ring outer"></div>
+        <div class="reticle-ring mid"></div>
+        <div class="reticle-ring inner"></div>
+        <div class="reticle-crosshair"></div>
+        <div class="reticle-core"></div>
+        <div class="reticle-spectrum">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Lobby BGM & Theme Dock (visible on Title & Menu screens) -->
+    <div id="lobby-bgm-dock" class="lobby-bgm-dock" aria-label="主页背景音乐与场景控制">
+      <button id="bgm-toggle-btn" type="button" class="bgm-dock-main" title="开启或静音背景音乐">
+        <span id="bgm-eq-icon" class="bgm-eq-mini" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </span>
+        <span class="bgm-dock-text">
+          <span id="bgm-track-title" class="bgm-track-title">霓虹脉冲</span>
+          <span id="bgm-track-sub" class="bgm-track-sub">点击任意处开启 BGM</span>
+        </span>
+      </button>
+      <button id="bgm-next-btn" type="button" class="bgm-dock-icon-btn" title="切换下一首 BGM" aria-label="切换下一首 BGM">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path d="M5 4l10 8-10 8V4zM19 5v14" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <button id="title-reroll-theme-btn" type="button" class="bgm-dock-icon-btn" title="随机切换背景靶场风格" aria-label="随机切换背景靶场风格">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
     </div>
 
     <!-- Start / Ready Overlay -->
@@ -538,6 +600,8 @@ function bootstrap(): void {
 
   let audioCtx: AudioContext | null = null;
   let engine: GameEngine | null = null;
+  let lobbyBgm: LobbyBgmEngine | null = null;
+  let bgmManuallySwitched = false;
 
   const el = {
     stage: document.getElementById('stage-viewport') as HTMLElement,
@@ -560,6 +624,14 @@ function bootstrap(): void {
     titleEnterBtn: document.getElementById('title-enter-btn') as HTMLButtonElement,
     titleQuickplayBtn: document.getElementById('title-quickplay-btn') as HTMLButtonElement,
     menuBackTitleBtn: document.getElementById('menu-back-title-btn') as HTMLButtonElement,
+
+    lobbyBgmDock: document.getElementById('lobby-bgm-dock') as HTMLElement,
+    bgmToggleBtn: document.getElementById('bgm-toggle-btn') as HTMLButtonElement,
+    bgmEqIcon: document.getElementById('bgm-eq-icon') as HTMLElement,
+    bgmTrackTitle: document.getElementById('bgm-track-title') as HTMLElement,
+    bgmTrackSub: document.getElementById('bgm-track-sub') as HTMLElement,
+    bgmNextBtn: document.getElementById('bgm-next-btn') as HTMLButtonElement,
+    titleRerollThemeBtn: document.getElementById('title-reroll-theme-btn') as HTMLButtonElement,
 
     menuOverlay: document.getElementById('menu-overlay') as HTMLElement,
     menuThemeSwatch: document.getElementById('menu-theme-swatch') as HTMLElement,
@@ -665,9 +737,34 @@ function bootstrap(): void {
     return active;
   }
 
+  function syncBgmDockUI(): void {
+    if (!lobbyBgm) return;
+    const track = lobbyBgm.getCurrentTrack();
+    const muted = lobbyBgm.isMuted();
+    const playing = lobbyBgm.isPlaying();
+    const waiting = lobbyBgm.isWaitingForGesture();
+
+    el.bgmTrackTitle.textContent = `${track.name} · ${track.genre}`;
+    if (muted) {
+      el.bgmTrackSub.textContent = 'BGM 已静音 · 点击开启';
+    } else if (waiting) {
+      el.bgmTrackSub.textContent = `${track.bpm} BPM · 点击任意处渐入`;
+    } else if (playing) {
+      el.bgmTrackSub.textContent = `${track.bpm} BPM · 播放中`;
+    } else {
+      el.bgmTrackSub.textContent = `${track.bpm} BPM`;
+    }
+    el.lobbyBgmDock.classList.toggle('is-muted', muted);
+    el.lobbyBgmDock.classList.toggle('is-playing', playing);
+    el.lobbyBgmDock.classList.toggle('is-waiting', waiting);
+  }
+
   function ensureAudioAndEngine(): { ctx: AudioContext; eng: GameEngine } {
     if (!audioCtx) {
       audioCtx = new AudioContext();
+    }
+    if (!lobbyBgm) {
+      lobbyBgm = new LobbyBgmEngine(audioCtx, settings.musicVolume, loadLobbyBgmMuted());
     }
     if (!engine) {
       engine = new GameEngine(el.stage, audioCtx, { ...settings }, {
@@ -676,13 +773,66 @@ function bootstrap(): void {
         onPointerLockChange: handlePointerLockChange,
         onSongComplete: handleSongComplete,
       });
-      applyThemeUI(engine.getTheme());
+      engine.setLobbyPulseProvider(() => lobbyBgm!.getTelemetry());
+      const initialTheme = engine.getTheme();
+      applyThemeUI(initialTheme);
+      lobbyBgm.matchPalette(initialTheme.palette.id);
+      syncBgmDockUI();
     }
     return { ctx: audioCtx, eng: engine };
   }
 
   // Initialize preview 3D stage immediately (AudioContext starts suspended until user gesture, which is safe)
   ensureAudioAndEngine();
+
+  // Unlock & start lobby BGM gracefully on first user gesture
+  function handleFirstGestureUnlock(): void {
+    if (screen !== 'title' && screen !== 'menu') return;
+    lobbyBgm?.unlockAndActivate();
+    window.setTimeout(syncBgmDockUI, 80);
+  }
+  window.addEventListener('pointerdown', handleFirstGestureUnlock, { passive: true });
+  window.addEventListener('keydown', handleFirstGestureUnlock, { passive: true });
+
+  // Live title-screen mouse parallax & BGM-reactive CSS pulse loop
+  let targetMouseX = 0;
+  let targetMouseY = 0;
+  let smoothMouseX = 0;
+  let smoothMouseY = 0;
+  window.addEventListener('pointermove', (event) => {
+    if (screen !== 'title' && screen !== 'menu') return;
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    targetMouseX = (event.clientX / w) * 2 - 1;
+    targetMouseY = (event.clientY / h) * 2 - 1;
+    el.titleOverlay.style.setProperty('--mouse-x', `${(event.clientX / w) * 100}%`);
+    el.titleOverlay.style.setProperty('--mouse-y', `${(event.clientY / h) * 100}%`);
+  }, { passive: true });
+
+  function tickLobbyVisuals(): void {
+    if (screen === 'title' || screen === 'menu') {
+      smoothMouseX += (targetMouseX - smoothMouseX) * 0.08;
+      smoothMouseY += (targetMouseY - smoothMouseY) * 0.08;
+      engine?.setLobbyMouse(smoothMouseX, smoothMouseY);
+
+      if (lobbyBgm) {
+        const t = lobbyBgm.getTelemetry();
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--bgm-pulse', t.pulse.toFixed(3));
+        rootStyle.setProperty('--bgm-energy', t.energy.toFixed(3));
+        rootStyle.setProperty('--eq-0', t.bars[0].toFixed(3));
+        rootStyle.setProperty('--eq-1', t.bars[1].toFixed(3));
+        rootStyle.setProperty('--eq-2', t.bars[2].toFixed(3));
+        rootStyle.setProperty('--eq-3', t.bars[3].toFixed(3));
+        if (screen === 'title') {
+          el.titleOverlay.style.setProperty('--parallax-x', `${(-smoothMouseX * 14).toFixed(2)}px`);
+          el.titleOverlay.style.setProperty('--parallax-y', `${(-smoothMouseY * 10).toFixed(2)}px`);
+        }
+      }
+    }
+    window.requestAnimationFrame(tickLobbyVisuals);
+  }
+  window.requestAnimationFrame(tickLobbyVisuals);
 
   function syncPracticeUI(): void {
     const isPractice = currentBundle?.sourceMode === 'random_practice';
@@ -745,6 +895,17 @@ function bootstrap(): void {
     el.resultsOverlay.classList.toggle('hidden', next !== 'results');
     el.hudLayer.classList.toggle('hidden', next !== 'playing');
 
+    const inLobby = next === 'title' || next === 'menu';
+    el.lobbyBgmDock.classList.toggle('hidden', !inLobby);
+    el.titleRerollThemeBtn.classList.toggle('hidden', next !== 'title');
+
+    if (inLobby) {
+      lobbyBgm?.activate();
+      syncBgmDockUI();
+    } else {
+      lobbyBgm?.fadeOut(0.25);
+    }
+
     if (next === 'paused' || next === 'results') {
       syncPracticeUI();
     }
@@ -798,6 +959,7 @@ function bootstrap(): void {
     el.hudOffsetText.textContent = `偏移 ${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)}ms`;
     el.hudSensText.textContent = `灵敏度 ${settings.sensitivity.toFixed(2)}`;
     engine?.updateSettings({ ...settings });
+    lobbyBgm?.setVolume(settings.musicVolume);
     saveSettings(settings);
   }
 
@@ -1214,11 +1376,54 @@ function bootstrap(): void {
     setScreen('title');
   });
 
-  el.menuRerollThemeBtn.addEventListener('click', () => {
+  function rerollLobbyTheme(): void {
     const { eng } = ensureAudioAndEngine();
     const next = eng.randomizeTheme(true);
     themeManuallyRolled = true;
     applyThemeUI(next);
+    if (lobbyBgm && !bgmManuallySwitched) {
+      lobbyBgm.matchPalette(next.palette.id);
+      syncBgmDockUI();
+    }
+  }
+
+  el.menuRerollThemeBtn.addEventListener('click', () => {
+    rerollLobbyTheme();
+  });
+
+  el.titleRerollThemeBtn.addEventListener('click', () => {
+    rerollLobbyTheme();
+  });
+
+  el.bgmToggleBtn.addEventListener('click', () => {
+    const { ctx } = ensureAudioAndEngine();
+    if (!lobbyBgm) return;
+    if (lobbyBgm.isWaitingForGesture()) {
+      void ctx.resume().then(() => {
+        lobbyBgm?.activate();
+        syncBgmDockUI();
+      });
+      return;
+    }
+    const nextMuted = lobbyBgm.toggleMuted();
+    saveLobbyBgmMuted(nextMuted);
+    if (!nextMuted) {
+      lobbyBgm.unlockAndActivate();
+    }
+    window.setTimeout(syncBgmDockUI, 60);
+  });
+
+  el.bgmNextBtn.addEventListener('click', () => {
+    ensureAudioAndEngine();
+    if (!lobbyBgm) return;
+    bgmManuallySwitched = true;
+    lobbyBgm.nextTrack();
+    if (lobbyBgm.isMuted()) {
+      lobbyBgm.setMuted(false);
+      saveLobbyBgmMuted(false);
+    }
+    lobbyBgm.unlockAndActivate();
+    window.setTimeout(syncBgmDockUI, 60);
   });
 
   el.startGameBtn.addEventListener('click', () => {

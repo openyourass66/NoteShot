@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { LOBBY_BGM_TRACKS, getTrackForPalette } from '../src/audio/lobbyBgm';
 import { buildArena } from '../src/game/arenaBuilder';
 import {
   ARENA_ARCHITECTURES,
@@ -14,18 +15,20 @@ import {
 
 describe('靶场主题三层组合系统', () => {
   it('提供丰富的场景架构、配色与氛围组合，且仅保留兼容搭配', () => {
-    expect(ARENA_ARCHITECTURES.length).toBeGreaterThanOrEqual(6);
-    expect(ARENA_PALETTES.length).toBeGreaterThanOrEqual(7);
-    expect(ARENA_ATMOSPHERES.length).toBeGreaterThanOrEqual(6);
+    expect(ARENA_ARCHITECTURES.length).toBeGreaterThanOrEqual(10);
+    expect(ARENA_PALETTES.length).toBeGreaterThanOrEqual(12);
+    expect(ARENA_ATMOSPHERES.length).toBeGreaterThanOrEqual(9);
 
     const all = getAllValidThemeCombos();
-    expect(all.length).toBeGreaterThan(200);
+    expect(all.length).toBeGreaterThan(800);
     const uniqueKeys = new Set(all.map((combo) => combo.key));
     expect(uniqueKeys.size).toBe(all.length);
 
     expect(isCompatibleTheme('minimal_lab', 'studio_white', 'floating_motes')).toBe(true);
+    expect(isCompatibleTheme('desert_monolith', 'solar_sand', 'drifting_petals')).toBe(true);
     expect(isCompatibleTheme('orbital_deck', 'studio_white', 'starfield_warp')).toBe(false);
     expect(isCompatibleTheme('volcanic_forge', 'studio_white', 'rising_embers')).toBe(false);
+    expect(isCompatibleTheme('volcanic_forge', 'solar_sand', 'rising_embers')).toBe(false);
   });
 
   it('每套配色的主旋律与鼓点靶球相对背景墙均有高对比度，且彼此色差明显', () => {
@@ -72,6 +75,11 @@ describe('靶场主题三层组合系统', () => {
       createThemeCombo('volcanic_forge', 'molten_obsidian', 'rising_embers'),
       createThemeCombo('minimal_lab', 'studio_white', 'digital_rain'),
       createThemeCombo('minimal_lab', 'emerald_matrix', 'floating_motes'),
+      createThemeCombo('neon_torii', 'royal_gilded', 'drifting_petals'),
+      createThemeCombo('cathedral_vault', 'amethyst_void', 'sonic_waves'),
+      createThemeCombo('abyssal_dome', 'abyssal_tide', 'plasma_arcs'),
+      createThemeCombo('desert_monolith', 'solar_sand', 'drifting_petals'),
+      createThemeCombo('cyber_bay', 'acid_lime', 'plasma_arcs'),
     ];
 
     const scene = new THREE.Scene();
@@ -85,6 +93,15 @@ describe('靶场主题三层组合系统', () => {
 
       handle.dispose();
       expect(scene.children).not.toContain(handle.root);
+    }
+  });
+
+  it('每套配色都映射到有效的主页 BGM 曲目', () => {
+    const validIds = new Set(LOBBY_BGM_TRACKS.map((t) => t.id));
+    expect(LOBBY_BGM_TRACKS.length).toBeGreaterThanOrEqual(4);
+    for (const palette of ARENA_PALETTES) {
+      const trackId = getTrackForPalette(palette.id);
+      expect(validIds.has(trackId), `${palette.id} -> ${trackId}`).toBe(true);
     }
   });
 });
