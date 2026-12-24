@@ -77,7 +77,7 @@ function expectPlayable(level: LevelData) {
     expect(section.end).toBeGreaterThan(section.start);
   }
 
-  const lead = Math.min(0.80, Math.max(0.55, 60 / level.bpm * 1.35));
+  const lead = Math.min(1.25, Math.max(0.90, 60 / level.bpm * 2.1));
   for (const [index, target] of level.targets.entries()) {
     expect(target.type).toBe('tap');
     expect(['melody', 'drum']).toContain(target.source);
@@ -85,7 +85,7 @@ function expectPlayable(level: LevelData) {
     expect(target).not.toHaveProperty('clusterGroup');
     expect(target.beatTime).toBeGreaterThanOrEqual(0);
     expect(target.beatTime).toBeLessThan(level.duration);
-    expect(target.endTime).toBe(Math.min(level.duration, target.beatTime + 0.24));
+    expect(target.endTime).toBe(Math.min(level.duration, target.beatTime + 0.34));
     expect(target.spawnTime).toBe(Math.max(0, target.beatTime - lead));
     expect(target.noteDuration).toBeGreaterThanOrEqual(0.08);
     if (target.source === 'drum') expect(target.noteDuration).toBe(0.12);
@@ -400,7 +400,7 @@ describe('关卡生成', () => {
     expect(held.nextTargetId).toBeUndefined();
     expect(near.nextTargetId).toBe(far.id);
     expect(far.nextTargetId).toBeUndefined();
-    expect(far.spawnTime).toBe(far.beatTime - 0.80);
+    expect(far.spawnTime).toBe(far.beatTime - 1.25);
   });
 
   it('本地分析合成鼓点和旋律起伏，持续同音只生成一次并忽略低能量轮廓', () => {
@@ -425,7 +425,7 @@ describe('关卡生成', () => {
     expect(drums.map(target => target.beatTime)).toEqual([0.2, 0.95, 1.15, 1.35, 2.4, 4.55, 5.8]);
     expect(drums.filter(target => target.isRun).map(target => [target.beatTime, target.isAccent]))
       .toEqual([[0.95, true], [1.15, false], [1.35, true]]);
-    expect(drums.at(-1)?.spawnTime).toBe(5.8 - 0.55);
+    expect(drums.at(-1)?.spawnTime).toBe(5.8 - 0.90);
   });
 
   it.each([8, 8000])('给 %i 个静音采样生成一个保底靶', length => {

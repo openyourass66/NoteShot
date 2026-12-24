@@ -24,7 +24,7 @@ describe('ScoringEngine', () => {
   it('exports the contracted windows and bullseye ratio', () => {
     expect(PERFECT_WINDOW_S).toBe(0.070);
     expect(GREAT_WINDOW_S).toBe(0.145);
-    expect(GOOD_WINDOW_S).toBe(0.240);
+    expect(GOOD_WINDOW_S).toBe(0.340);
     expect(BULLSEYE_RATIO).toBe(0.44);
   });
 
@@ -38,8 +38,8 @@ describe('ScoringEngine', () => {
     [-0.145, 'great', 100, 'great', 120],
     [0.146, 'good', 50, 'good', 60],
     [-0.146, 'good', 50, 'good', 60],
-    [0.240, 'good', 50, 'good', 60],
-    [-0.240, 'good', 50, 'good', 60],
+    [0.340, 'good', 50, 'good', 60],
+    [-0.340, 'good', 50, 'good', 60],
   ] as const)('scores a %s second offset as %s (%i) or %s (%i) on the core',
     (delta, judgment, points, coreJudgment, corePoints) => {
       const [first, second] = makeTargets(2);
@@ -66,7 +66,7 @@ describe('ScoringEngine', () => {
     },
   );
 
-  it.each([-0.241, 0.241])('rejects a %s second offset without changing stats', delta => {
+  it.each([-0.341, 0.341])('rejects a %s second offset without changing stats', delta => {
     const target = makeTarget('outside');
     const scoring = makeScoring([target]);
     const before = scoring.getStats();

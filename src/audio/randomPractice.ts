@@ -268,7 +268,7 @@ export function buildRandomPracticeLevel(
 ): { level: LevelData; scheduledBeats: ScheduledBeat[] } {
   const profile = PRESET_PROFILES[config.preset];
   const beatSec = 60 / config.bpm;
-  const leadTime = clamp(beatSec * 1.35, 0.55, 0.80);
+  const leadTime = clamp(beatSec * 2.1, 0.90, 1.25);
   const scheduledBeats = scheduleDrillBeats(config);
 
   // Identify fast rhythmic bursts (3+ consecutive targets with half-beat spacing)

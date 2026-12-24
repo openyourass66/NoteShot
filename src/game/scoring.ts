@@ -2,7 +2,7 @@
 
 export const PERFECT_WINDOW_S = 0.070;
 export const GREAT_WINDOW_S = 0.145;
-export const GOOD_WINDOW_S = 0.240;
+export const GOOD_WINDOW_S = 0.340;
 export const BULLSEYE_RATIO = 0.44;
 
 const JUDGMENT_POINTS = {

@@ -51,7 +51,7 @@ describe('随机节奏练枪关卡生成', () => {
   ])('预设 $preset @ $bpm BPM ($durationSec s) 满足视野、角速度、防重叠与节拍约束', (config) => {
     const { level } = buildRandomPracticeLevel(config, makeSeededRng(42));
     const beatSec = 60 / config.bpm;
-    const expectedLead = Math.min(0.80, Math.max(0.55, beatSec * 1.35));
+    const expectedLead = Math.min(1.25, Math.max(0.90, beatSec * 2.1));
 
     expect(level.sourceMode).toBe('random_practice');
     expect(level.bpm).toBe(config.bpm);

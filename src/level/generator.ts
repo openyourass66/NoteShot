@@ -1,4 +1,5 @@
 import type { AudioAnalysisData } from '../audio/analyzer';
+import { GOOD_WINDOW_S } from '../game/scoring';
 import type {
   LevelData,
   LevelTarget,
@@ -310,7 +311,7 @@ export function generateLevel({
   const bpm = beatInfo?.bpm ?? (validTempo(analysis.bpm) ? analysis.bpm : 120);
   const beat = 60 / bpm;
   const origin = beatInfo?.first_beat_s ?? 0;
-  const leadTime = clamp(beat * 1.35, 0.55, 0.80);
+  const leadTime = clamp(beat * 2.1, 0.90, 1.25);
   const notes = cleanNotes(noteflow?.notes ?? [], duration);
   const contour = analysis.melodyContour.filter(point => Number.isFinite(point.time) &&
     Number.isFinite(point.midiPitch) && Number.isFinite(point.energy) &&
@@ -373,7 +374,7 @@ export function generateLevel({
       source: cue.source,
       spawnTime: Math.max(0, beatTime - leadTime),
       beatTime,
-      endTime: Math.min(duration, beatTime + 0.24),
+      endTime: Math.min(duration, beatTime + GOOD_WINDOW_S),
       noteDuration: cue.noteDuration,
       isAccent: cue.isAccent || isDownbeat,
       ...(isRun ? { isRun } : {}),
