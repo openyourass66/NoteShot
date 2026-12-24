@@ -274,13 +274,6 @@ function renderAppShell(): HTMLElement {
         <span id="hud-theme-toast-text"></span>
       </div>
 
-      <div class="hud-bottom-left">
-        <span id="hud-track-name">—</span>
-        <span id="hud-theme-text" class="hud-theme-text">—</span>
-        <span id="hud-offset-text">偏移 0ms</span>
-        <span id="hud-sens-text">灵敏度 1.00</span>
-      </div>
-
       <div id="crosshair" class="crosshair"></div>
       <div id="hit-callout" class="hit-callout"></div>
       <div id="hud-lock-prompt" class="hud-lock-prompt hidden">点击画面锁定鼠标开始瞄准</div>
@@ -965,13 +958,9 @@ function bootstrap(): void {
     hudScore: document.getElementById('hud-score') as HTMLElement,
     hudModeBadge: document.getElementById('hud-mode-badge') as HTMLElement,
     hudCombo: document.getElementById('hud-combo') as HTMLElement,
-    hudTrackName: document.getElementById('hud-track-name') as HTMLElement,
-    hudThemeText: document.getElementById('hud-theme-text') as HTMLElement,
     hudThemeToast: document.getElementById('hud-theme-toast') as HTMLElement,
     hudThemeToastSwatch: document.getElementById('hud-theme-toast-swatch') as HTMLElement,
     hudThemeToastText: document.getElementById('hud-theme-toast-text') as HTMLElement,
-    hudOffsetText: document.getElementById('hud-offset-text') as HTMLElement,
-    hudSensText: document.getElementById('hud-sens-text') as HTMLElement,
     crosshair: document.getElementById('crosshair') as HTMLElement,
     hitCallout: document.getElementById('hit-callout') as HTMLElement,
     hudLockPrompt: document.getElementById('hud-lock-prompt') as HTMLElement,
@@ -1115,7 +1104,6 @@ function bootstrap(): void {
 
     el.menuThemeName.textContent = theme.label;
     el.practiceThemeName.textContent = theme.label;
-    el.hudThemeText.textContent = theme.shortLabel;
   }
 
   function showThemeToast(theme: ArenaThemeCombo): void {
@@ -1425,9 +1413,7 @@ function bootstrap(): void {
     el.setOffsetVal.textContent = `${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)} ms`;
     el.setLobbyBgmToggle.checked = !(lobbyBgm?.isMuted() ?? loadLobbyBgmMuted());
 
-    // HUD & Pause readout
-    el.hudOffsetText.textContent = `偏移 ${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)}ms`;
-    el.hudSensText.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} · ${cm360.toFixed(1)}cm`;
+    // Pause readout
     el.pauseSettingsReadout.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} · ${settings.fov}°`;
 
     engine?.updateSettings({ ...settings, crosshair: { ...settings.crosshair } });
@@ -1752,8 +1738,7 @@ function bootstrap(): void {
       const meta = getPracticePresetMeta(currentBundle.practiceConfig.preset);
       const remainingSec = Math.max(0, Math.ceil(hud.duration - hud.songTime));
       el.hudModeBadge.className = 'hud-mode-badge practice';
-      el.hudModeBadge.textContent = `${meta.shortLabel} · ${currentBundle.practiceConfig.bpm} BPM`;
-      el.hudTrackName.textContent = `随机练枪 · 剩余 ${remainingSec}s`;
+      el.hudModeBadge.textContent = `${meta.shortLabel} · ${currentBundle.practiceConfig.bpm} BPM · ${remainingSec}s`;
     } else {
       el.hudModeBadge.className = `hud-mode-badge ${hud.activeSource}`;
       el.hudModeBadge.textContent = SOURCE_BADGE_LABELS[hud.activeSource];
@@ -1922,7 +1907,6 @@ function bootstrap(): void {
       }
       const bundle = await generateRandomPracticeTrack({ ...practiceConfig }, ctx);
       currentBundle = bundle;
-      el.hudTrackName.textContent = `随机练枪 · 剩余 ${practiceConfig.durationSec}s`;
       prepareMatchTheme(eng, rerollTheme);
       eng.loadSong(bundle, true);
       showStatus('hidden');
@@ -1959,7 +1943,6 @@ function bootstrap(): void {
       }
       const bundle = await prepareSelectedSong(ctx);
       currentBundle = bundle;
-      el.hudTrackName.textContent = bundle.title;
       prepareMatchTheme(eng, true);
       eng.loadSong(bundle, true);
       showStatus('hidden');
