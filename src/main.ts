@@ -22,6 +22,7 @@ import {
 } from './game/sensitivity';
 import { DEFAULT_WEAPON_MODEL, WEAPON_MODELS, isWeaponModelId } from './game/viewmodel';
 import { generateLevel } from './level/generator';
+import { initCustomCursor } from './ui/customCursor';
 import type {
   CrosshairSettings,
   CrosshairStyle,
@@ -2160,6 +2161,8 @@ function bootstrap(): void {
   window.addEventListener('resize', () => {
     engine?.resize();
   });
+
+  initCustomCursor();
 }
 
 bootstrap();
