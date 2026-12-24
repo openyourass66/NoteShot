@@ -1269,8 +1269,9 @@ input[type='range'] {
 
 .practice-control-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  min-width: 0;
 }
 
 .practice-control-split {
@@ -1279,17 +1280,34 @@ input[type='range'] {
   gap: 10px;
 }
 
+.pause-card .practice-panel {
+  margin-bottom: 0;
+}
+
+.pause-card .practice-control-split {
+  grid-template-columns: 1fr;
+}
+
+.practice-panel [data-practice-group$='-preset'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .practice-control-label {
   font-size: 12px;
   font-weight: 700;
   color: var(--text-soft);
   min-width: 30px;
   flex-shrink: 0;
+  padding-top: 5px;
 }
 
 .pill-group {
   display: flex;
+  flex-wrap: wrap;
   flex: 1;
+  min-width: 0;
   gap: 6px;
 }
 
