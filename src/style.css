@@ -51,6 +51,48 @@ body,
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  color-scheme: dark;
+}
+
+/* Sleek custom scrollbars for dark glass UI */
+.panel-card,
+.track-list-grid {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(125, 211, 252, 0.28) transparent;
+}
+
+.panel-card::-webkit-scrollbar,
+.track-list-grid::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.panel-card::-webkit-scrollbar-track,
+.track-list-grid::-webkit-scrollbar-track {
+  background: rgba(6, 12, 26, 0.32);
+  border-radius: 999px;
+}
+
+.panel-card::-webkit-scrollbar-thumb,
+.track-list-grid::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--theme-accent) 55%, rgba(148, 163, 184, 0.4)),
+    color-mix(in srgb, var(--theme-accent-2) 45%, rgba(148, 163, 184, 0.35))
+  );
+  border-radius: 999px;
+}
+
+.panel-card::-webkit-scrollbar-thumb:hover,
+.track-list-grid::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--theme-accent), var(--theme-accent-2));
+}
+
+.panel-card::-webkit-scrollbar-button,
+.track-list-grid::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .hidden {
@@ -1793,7 +1835,7 @@ input[type='range'] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
-  max-height: 296px;
+  max-height: min(360px, 46vh);
   overflow-y: auto;
   padding-right: 4px;
 }
