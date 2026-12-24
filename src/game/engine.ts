@@ -224,11 +224,15 @@ export class GameEngine {
     return this.setTheme(next);
   }
 
-  loadSong(bundle: LoadedSongBundle): void {
+  isLocked(): boolean {
+    return this.locked;
+  }
+
+  loadSong(bundle: LoadedSongBundle, preserveLock = false): void {
     if (this.disposed) return;
     this.resetRun();
     this.screen = 'menu';
-    this.releaseLock();
+    if (!preserveLock) this.releaseLock();
     this.bundle = bundle;
     this.scoring = new ScoringEngine(bundle.level);
     this.targets = [...bundle.level.targets].sort((a, b) => a.spawnTime - b.spawnTime);
@@ -393,7 +397,11 @@ export class GameEngine {
   };
 
   private onMouseDown = (event: MouseEvent): void => {
-    if (event.button !== 0 || !this.locked || this.screen !== 'playing') return;
+    if (event.button !== 0 || this.screen !== 'playing') return;
+    if (!this.locked) {
+      this.requestLock();
+      return;
+    }
     this.isMouseDown = true;
     this.advance();
     const scoring = this.scoring;

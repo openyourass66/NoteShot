@@ -325,6 +325,7 @@ function renderAppShell(): HTMLElement {
 
       <div id="crosshair" class="crosshair"></div>
       <div id="hit-callout" class="hit-callout"></div>
+      <div id="hud-lock-prompt" class="hud-lock-prompt hidden">点击画面锁定鼠标开始瞄准</div>
     </div>
 
     <!-- Title / Start Screen Overlay -->
@@ -1021,6 +1022,7 @@ function bootstrap(): void {
     hudSensText: document.getElementById('hud-sens-text') as HTMLElement,
     crosshair: document.getElementById('crosshair') as HTMLElement,
     hitCallout: document.getElementById('hit-callout') as HTMLElement,
+    hudLockPrompt: document.getElementById('hud-lock-prompt') as HTMLElement,
 
     titleOverlay: document.getElementById('title-overlay') as HTMLElement,
     titleEnterBtn: document.getElementById('title-enter-btn') as HTMLButtonElement,
@@ -1868,11 +1870,17 @@ function bootstrap(): void {
     }, 340);
   }
 
+  function syncLockPrompt(): void {
+    const needsLock = screen === 'playing' && !(engine?.isLocked() ?? false);
+    el.hudLockPrompt.classList.toggle('hidden', !needsLock);
+  }
+
   function handlePointerLockChange(locked: boolean): void {
     if (!locked && screen === 'playing') {
       engine?.pause();
       setScreen('paused');
     }
+    syncLockPrompt();
   }
 
   function handleSongComplete(results: ResultsSummary): void {
@@ -1970,6 +1978,8 @@ function bootstrap(): void {
 
     try {
       const { ctx, eng } = ensureAudioAndEngine();
+      // Request pointer lock synchronously inside the user click gesture before async audio synthesis
+      eng.requestLock();
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
@@ -1977,12 +1987,13 @@ function bootstrap(): void {
       currentBundle = bundle;
       el.hudTrackName.textContent = `随机练枪 · 剩余 ${practiceConfig.durationSec}s`;
       prepareMatchTheme(eng, rerollTheme);
-      eng.loadSong(bundle);
+      eng.loadSong(bundle, true);
       showStatus('hidden');
       syncPracticeUI();
       setScreen('playing');
       eng.start();
-      eng.requestLock();
+      if (!eng.isLocked()) eng.requestLock();
+      syncLockPrompt();
     } catch (err) {
       const message = err instanceof Error ? err.message : '随机练枪关卡生成失败，请重试。';
       setScreen('menu');
@@ -2005,6 +2016,7 @@ function bootstrap(): void {
 
     try {
       const { ctx, eng } = ensureAudioAndEngine();
+      eng.requestLock();
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
@@ -2012,12 +2024,13 @@ function bootstrap(): void {
       currentBundle = bundle;
       el.hudTrackName.textContent = bundle.title;
       prepareMatchTheme(eng, true);
-      eng.loadSong(bundle);
+      eng.loadSong(bundle, true);
       showStatus('hidden');
       syncPracticeUI();
       setScreen('playing');
       eng.start();
-      eng.requestLock();
+      if (!eng.isLocked()) eng.requestLock();
+      syncLockPrompt();
     } catch (err) {
       const message = err instanceof Error ? err.message : '音频加载或解析失败，请更换文件重试。';
       setScreen('menu');
@@ -2136,10 +2149,12 @@ function bootstrap(): void {
 
   el.pauseResumeBtn.addEventListener('click', async () => {
     const { ctx, eng } = ensureAudioAndEngine();
+    eng.requestLock();
     if (ctx.state === 'suspended') await ctx.resume();
     setScreen('playing');
     eng.resume();
-    eng.requestLock();
+    if (!eng.isLocked()) eng.requestLock();
+    syncLockPrompt();
   });
 
   el.pauseRestartBtn.addEventListener('click', async () => {
@@ -2148,10 +2163,12 @@ function bootstrap(): void {
       return;
     }
     const { ctx, eng } = ensureAudioAndEngine();
+    eng.requestLock();
     if (ctx.state === 'suspended') await ctx.resume();
     setScreen('playing');
     eng.restart();
-    eng.requestLock();
+    if (!eng.isLocked()) eng.requestLock();
+    syncLockPrompt();
   });
 
   el.pauseMenuBtn.addEventListener('click', () => {
@@ -2170,12 +2187,14 @@ function bootstrap(): void {
       return;
     }
     const { ctx, eng } = ensureAudioAndEngine();
+    eng.requestLock();
     if (ctx.state === 'suspended') await ctx.resume();
     prepareMatchTheme(eng, true);
-    eng.loadSong(currentBundle);
+    eng.loadSong(currentBundle, true);
     setScreen('playing');
     eng.start();
-    eng.requestLock();
+    if (!eng.isLocked()) eng.requestLock();
+    syncLockPrompt();
   });
 
   el.resultsMenuBtn.addEventListener('click', () => {
