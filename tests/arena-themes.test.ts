@@ -6,11 +6,16 @@ import {
   ARENA_ARCHITECTURES,
   ARENA_ATMOSPHERES,
   ARENA_PALETTES,
+  PITCH_RAINBOW_DARK,
+  PITCH_RAINBOW_LIGHT,
   contrastRatio,
   createThemeCombo,
   getAllValidThemeCombos,
+  getPitchScaleColor,
   isCompatibleTheme,
+  midiPitchToScaleIndex,
   pickRandomThemeCombo,
+  resolveTargetColor,
 } from '../src/game/arenaThemes';
 
 describe('靶场主题三层组合系统', () => {
@@ -102,6 +107,55 @@ describe('靶场主题三层组合系统', () => {
     for (const palette of ARENA_PALETTES) {
       const trackId = getTrackForPalette(palette.id);
       expect(validIds.has(trackId), `${palette.id} -> ${trackId}`).toBe(true);
+    }
+  });
+
+  it('音调七色映射将 12 半音归入 7 个音阶色，同音名跨八度颜色一致且支持鼓点保留主题色', () => {
+    expect(new Set(PITCH_RAINBOW_DARK).size).toBe(7);
+    expect(new Set(PITCH_RAINBOW_LIGHT).size).toBe(7);
+
+    // C4, D4, E4, F4, G4, A4, B4 依次映射到 0..6
+    const cMajor = [60, 62, 64, 65, 67, 69, 71];
+    expect(cMajor.map(midiPitchToScaleIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // 跨八度同音名保持一致
+    expect(midiPitchToScaleIndex(48)).toBe(midiPitchToScaleIndex(72));
+    expect(midiPitchToScaleIndex(69)).toBe(midiPitchToScaleIndex(81));
+    // 非有限值安全回退到 0
+    expect(midiPitchToScaleIndex(Number.NaN)).toBe(0);
+
+    const darkPalette = ARENA_PALETTES.find((p) => p.id === 'neon_cyber')!;
+    const lightPalette = ARENA_PALETTES.find((p) => p.id === 'studio_white')!;
+
+    // 旋律靶在音调七彩模式下随音高变色，且按深/浅主题切换色板
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette, 'pitch_rainbow')).toBe(
+      getPitchScaleColor(60, false),
+    );
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 67 }, lightPalette, 'pitch_rainbow')).toBe(
+      getPitchScaleColor(67, true),
+    );
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette, 'pitch_rainbow')).not.toBe(
+      resolveTargetColor({ source: 'melody', midiPitch: 67 }, darkPalette, 'pitch_rainbow'),
+    );
+
+    // 鼓点靶在音调七彩模式下仍保留主题专属色
+    expect(resolveTargetColor({ source: 'drum', midiPitch: 60 }, darkPalette, 'pitch_rainbow')).toBe(
+      darkPalette.targets.drum,
+    );
+    // 主题配色模式下回退为原有主题色
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette, 'theme')).toBe(
+      darkPalette.targets.melody,
+    );
+  });
+
+  it('深色与浅色音调七色板相对所有对应主题背景墙与天空均满足高对比度', () => {
+    for (const palette of ARENA_PALETTES) {
+      const scaleColors = palette.isLight ? PITCH_RAINBOW_LIGHT : PITCH_RAINBOW_DARK;
+      for (const [degree, color] of scaleColors.entries()) {
+        const wallContrast = contrastRatio(color, palette.wall);
+        const skyContrast = contrastRatio(color, palette.sky);
+        expect(wallContrast, `${palette.id} pitch[${degree}] vs wall`).toBeGreaterThanOrEqual(4.5);
+        expect(skyContrast, `${palette.id} pitch[${degree}] vs sky`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 });

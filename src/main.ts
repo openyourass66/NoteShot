@@ -12,7 +12,11 @@ import {
   generateRandomPracticeTrack,
   getPracticePresetMeta,
 } from './audio/randomPractice';
-import type { ArenaThemeCombo } from './game/arenaThemes';
+import {
+  PITCH_RAINBOW_DARK,
+  PITCH_SCALE_LABELS,
+  type ArenaThemeCombo,
+} from './game/arenaThemes';
 import { GameEngine } from './game/engine';
 import {
   getBuiltinTrackRecordKey,
@@ -53,6 +57,7 @@ import type {
   RandomPracticeConfig,
   ResultsSummary,
   SensitivityProfileId,
+  TargetColorMode,
   TargetSource,
   TimingCategory,
   TrackDifficulty,
@@ -95,6 +100,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   fov: 103,
   showViewmodel: true,
   weaponModel: DEFAULT_WEAPON_MODEL,
+  targetColorMode: 'pitch_rainbow',
   crosshair: { ...DEFAULT_CROSSHAIR },
   musicVolume: 0.72,
   sfxVolume: 0.9,
@@ -223,6 +229,9 @@ function loadSettings(): GameSettings {
       fov: Math.round(clampNum(parsed.fov, 70, 120, DEFAULT_SETTINGS.fov)),
       showViewmodel: typeof parsed.showViewmodel === 'boolean' ? parsed.showViewmodel : DEFAULT_SETTINGS.showViewmodel,
       weaponModel: isWeaponModelId(parsed.weaponModel) ? parsed.weaponModel : DEFAULT_SETTINGS.weaponModel,
+      targetColorMode: parsed.targetColorMode === 'theme' || parsed.targetColorMode === 'pitch_rainbow'
+        ? (parsed.targetColorMode as TargetColorMode)
+        : DEFAULT_SETTINGS.targetColorMode,
       crosshair: {
         style,
         size: Math.round(clampNum(ch.size, 4, 24, DEFAULT_CROSSHAIR.size)),
@@ -941,6 +950,22 @@ function renderAppShell(): HTMLElement {
               <input id="set-ch-outline-toggle" type="checkbox" class="toggle-switch" checked />
             </label>
           </div>
+
+          <div class="settings-block">
+            <label class="toggle-row">
+              <div class="toggle-text">
+                <span class="toggle-title">靶子按音调七彩变色</span>
+                <span class="toggle-desc">旋律靶随 Do–Si 七音阶切换七种高对比色彩，鼓点靶保留主题专属色；关闭则使用场景主题双色</span>
+              </div>
+              <input id="set-pitch-color-toggle" type="checkbox" class="toggle-switch" checked />
+            </label>
+            <div id="pitch-rainbow-preview" class="pitch-rainbow-preview" aria-label="七音阶靶子配色预览">
+              ${PITCH_RAINBOW_DARK.map((hex, idx) => {
+                const cssHex = `#${hex.toString(16).padStart(6, '0')}`;
+                return `<span class="pitch-swatch-chip"><span class="pitch-swatch-dot" style="background:${cssHex};box-shadow:0 0 8px ${cssHex}"></span>${PITCH_SCALE_LABELS[idx]}</span>`;
+              }).join('')}
+            </div>
+          </div>
         </div>
 
         <!-- Tab 3: Audio & Calibration -->
@@ -1215,6 +1240,8 @@ function bootstrap(): void {
     setChGapVal: document.getElementById('set-ch-gap-val') as HTMLElement,
     setChColorInput: document.getElementById('set-ch-color-input') as HTMLInputElement,
     setChOutlineToggle: document.getElementById('set-ch-outline-toggle') as HTMLInputElement,
+    setPitchColorToggle: document.getElementById('set-pitch-color-toggle') as HTMLInputElement,
+    pitchRainbowPreview: document.getElementById('pitch-rainbow-preview') as HTMLElement,
     setMusicSlider: document.getElementById('set-music-slider') as HTMLInputElement,
     setMusicVal: document.getElementById('set-music-val') as HTMLElement,
     setSfxSlider: document.getElementById('set-sfx-slider') as HTMLInputElement,
@@ -1694,6 +1721,9 @@ function bootstrap(): void {
     el.setChGapVal.textContent = `${settings.crosshair.gap} px`;
     el.setChColorInput.value = settings.crosshair.color;
     el.setChOutlineToggle.checked = settings.crosshair.outline;
+    const isPitchRainbow = settings.targetColorMode === 'pitch_rainbow';
+    el.setPitchColorToggle.checked = isPitchRainbow;
+    el.pitchRainbowPreview.classList.toggle('is-muted', !isPitchRainbow);
     el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-ch-color]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.chColor?.toLowerCase() === settings.crosshair.color.toLowerCase());
     });
@@ -1794,6 +1824,11 @@ function bootstrap(): void {
 
   el.setViewmodelToggle.addEventListener('change', () => {
     settings.showViewmodel = el.setViewmodelToggle.checked;
+    syncSettingsUI();
+  });
+
+  el.setPitchColorToggle.addEventListener('change', () => {
+    settings.targetColorMode = el.setPitchColorToggle.checked ? 'pitch_rainbow' : 'theme';
     syncSettingsUI();
   });
 

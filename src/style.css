@@ -2758,6 +2758,38 @@ input[type='range'] {
   opacity: 0.52;
 }
 
+.pitch-rainbow-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  transition: opacity 0.2s ease;
+}
+
+.pitch-rainbow-preview.is-muted {
+  opacity: 0.42;
+}
+
+.pitch-swatch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pitch-swatch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
 .weapon-model-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

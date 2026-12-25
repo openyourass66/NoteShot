@@ -1,3 +1,5 @@
+import type { LevelTarget, TargetColorMode } from '../types';
+
 export type ArenaArchitectureId =
   | 'cyber_bay'
   | 'synth_highway'
@@ -994,4 +996,62 @@ export function contrastRatio(hexA: number, hexB: number): number {
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * 12 半音到 7 音阶（Do Re Mi Fa Sol La Si）的色阶索引映射。
+ * 黑键归入相邻较低自然音，保持同一音名在不同八度颜色一致。
+ */
+const PITCH_CLASS_TO_DEGREE: readonly number[] = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+
+/** 深色靶场高明度七彩音阶（Do 红 / Re 橙 / Mi 黄 / Fa 绿 / Sol 青 / La 蓝 / Si 紫） */
+export const PITCH_RAINBOW_DARK: readonly [number, number, number, number, number, number, number] = [
+  0xff4d6d, // Do - 珊瑚霓虹红
+  0xff9436, // Re - 炽热霓虹橙
+  0xffe14d, // Mi - 明亮霓虹黄
+  0x34f585, // Fa - 荧光翡翠绿
+  0x24e8ff, // Sol - 电光青
+  0x5ca4ff, // La - 亮天蓝
+  0xc77dff, // Si - 霓虹紫
+];
+
+/** 浅色靶场高饱和宝石七彩音阶（在极简光室与暖阳沙丘浅底上保持高对比度） */
+export const PITCH_RAINBOW_LIGHT: readonly [number, number, number, number, number, number, number] = [
+  0xb8102e, // Do - 深绯红
+  0xa64000, // Re - 深焦橙
+  0x785300, // Mi - 深琥珀金
+  0x0a6e36, // Fa - 深翠绿
+  0x006078, // Sol - 深青蓝
+  0x1842ad, // La - 深宝蓝
+  0x691eab, // Si - 深紫罗兰
+];
+
+export const PITCH_SCALE_LABELS: readonly string[] = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+
+export function midiPitchToScaleIndex(midiPitch: number): number {
+  if (!Number.isFinite(midiPitch)) return 0;
+  const pitchClass = ((Math.round(midiPitch) % 12) + 12) % 12;
+  return PITCH_CLASS_TO_DEGREE[pitchClass];
+}
+
+export function getPitchScaleColor(midiPitch: number, isLightPalette: boolean): number {
+  const index = midiPitchToScaleIndex(midiPitch);
+  return isLightPalette ? PITCH_RAINBOW_LIGHT[index] : PITCH_RAINBOW_DARK[index];
+}
+
+/**
+ * 解析靶子主色：
+ * - 音调七彩模式下，旋律靶按 MIDI 音高映射到 7 音阶色彩（自动适配深/浅背景）；
+ * - 鼓点靶始终保留主题鼓点专属色，确保旋律与鼓点语义清晰区分；
+ * - 主题配色模式下回退为原有主题双色。
+ */
+export function resolveTargetColor(
+  target: Pick<LevelTarget, 'source' | 'midiPitch'>,
+  palette: ArenaPaletteSpec,
+  colorMode: TargetColorMode = 'pitch_rainbow',
+): number {
+  if (colorMode === 'pitch_rainbow' && target.source === 'melody') {
+    return getPitchScaleColor(target.midiPitch, palette.isLight);
+  }
+  return palette.targets[target.source];
 }

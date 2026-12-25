@@ -4,7 +4,7 @@ import type {
   GameScreen, GameSettings, HudSnapshot, JudgmentKind, LevelTarget, LoadedSongBundle, PlayMode, ResultsSummary, TimingCategory,
 } from '../types';
 import { ARENA_RADIUS, ARENA_WALL_RADIUS, arcPosition, buildArena, type ArenaHandle } from './arenaBuilder';
-import { pickRandomThemeCombo, type ArenaThemeCombo } from './arenaThemes';
+import { pickRandomThemeCombo, resolveTargetColor, type ArenaThemeCombo } from './arenaThemes';
 import {
   computeAutoAimPose,
   partitionTargetsForSeek,
@@ -84,6 +84,7 @@ interface HitBurst {
 
 interface TargetGuide {
   group: THREE.Group;
+  line: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   path: THREE.Vector3[];
   pulse: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
 }
@@ -225,6 +226,7 @@ export class GameEngine {
     this.arena = buildArena(this.scene, combo);
     this.renderer.toneMappingExposure = combo.palette.exposure;
     this.viewmodel.applyTheme(combo.palette.viewmodel);
+    this.refreshActiveTargetColors();
     return this.theme;
   }
 
@@ -382,6 +384,7 @@ export class GameEngine {
   updateSettings(settings: GameSettings): void {
     if (this.disposed) return;
     const prevFov = this.settings.fov;
+    const prevColorMode = this.settings.targetColorMode;
     this.settings = { ...settings, crosshair: { ...settings.crosshair } };
     this.sound.updateSettings(settings);
     this.viewmodel.setWeapon(this.settings.weaponModel);
@@ -389,6 +392,9 @@ export class GameEngine {
     if (prevFov !== this.settings.fov) {
       this.camera.fov = horizontalToVerticalFov(this.settings.fov, this.camera.aspect);
       this.camera.updateProjectionMatrix();
+    }
+    if (prevColorMode !== this.settings.targetColorMode) {
+      this.refreshActiveTargetColors();
     }
   }
 
@@ -552,7 +558,7 @@ export class GameEngine {
     const { target } = active;
     const { judgment, timing, deltaMs } = scoring.registerHit(target, hitTime, isBullseye);
     const targetPalette = this.theme.palette.targets;
-    const color = targetPalette[target.source];
+    const color = this.targetColor(target);
     const critical = judgment === 'crit_perfect';
     this.viewmodel.triggerShot(color, critical ? 'crit' : target.isAccent ? 'accent' : 'normal');
     this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.96 : 0.78);
@@ -658,11 +664,44 @@ export class GameEngine {
     return this.theme.palette.isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
   }
 
+  private targetColor(target: LevelTarget): number {
+    return resolveTargetColor(target, this.theme.palette, this.settings.targetColorMode);
+  }
+
+  private targetAccentColor(target: LevelTarget): number {
+    if (this.settings.targetColorMode === 'pitch_rainbow' && target.source === 'melody') {
+      return this.targetColor(target);
+    }
+    const targetPalette = this.theme.palette.targets;
+    return target.source === 'drum' ? targetPalette.accentDrum : targetPalette.accentMelody;
+  }
+
+  private refreshActiveTargetColors(): void {
+    const targetPalette = this.theme.palette.targets;
+    for (const active of this.active.values()) {
+      const color = this.targetColor(active.target);
+      active.ball.material.color.setHex(color);
+      if (active.accent) {
+        active.accent.material.color.setHex(this.targetAccentColor(active.target));
+      }
+      this.updateHead(active, this.songTime);
+    }
+    for (const [id, guide] of this.guides) {
+      const active = this.active.get(id);
+      if (!active) continue;
+      const next = active.target.nextTargetId === undefined ? undefined : this.active.get(active.target.nextTargetId);
+      const color = this.targetColor(active.target);
+      const run = active.target.isRun || next?.target.isRun;
+      guide.line.material.color.setHex(color);
+      guide.pulse.material.color.setHex(run ? targetPalette.coreArmed : color);
+    }
+  }
+
   private spawn(target: LevelTarget): void {
     const targetPalette = this.theme.palette.targets;
     const isLight = this.theme.palette.isLight;
     const blending = this.fxBlending();
-    const color = targetPalette[target.source];
+    const color = this.targetColor(target);
     const radiusScale = target.radiusScale ?? 1;
     const radius = (target.isAccent ? 0.52 : 0.46) * radiusScale;
     const group = new THREE.Group();
@@ -678,7 +717,7 @@ export class GameEngine {
     group.add(ball, ring, core);
     let accent: TargetRing | undefined;
     if (target.isAccent) {
-      const accentColor = target.source === 'drum' ? targetPalette.accentDrum : targetPalette.accentMelody;
+      const accentColor = this.targetAccentColor(target);
       accent = makeRing(radius * 1.18, radius * 1.30, accentColor, isLight ? 0.78 : 0.62, blending);
       accent.position.z = 0.1;
       group.add(accent);
@@ -801,7 +840,7 @@ export class GameEngine {
           active.trackTickCount = tickIdx + 1;
           if (tickRes.judgment !== 'miss') {
             const targetPalette = this.theme.palette.targets;
-            const color = targetPalette[target.source];
+            const color = this.targetColor(target);
             const critical = tickRes.judgment === 'crit_perfect';
             this.viewmodel.triggerShot(color, critical ? 'crit' : 'normal');
             this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.92 : 0.72);
@@ -850,7 +889,7 @@ export class GameEngine {
     const { target, ball, ring, core, accent, harmonic, radius } = active;
     const targetPalette = this.theme.palette.targets;
     const isLight = this.theme.palette.isLight;
-    const color = targetPalette[target.source];
+    const color = this.targetColor(target);
 
     if (target.type === 'track') {
       const armed = time >= target.beatTime;
@@ -952,7 +991,7 @@ export class GameEngine {
       if (!guide) {
         const targetPalette = this.theme.palette.targets;
         const blending = this.fxBlending();
-        const color = targetPalette[target.source];
+        const color = this.targetColor(target);
         const run = target.isRun || next.target.isRun;
         const path = Array.from({ length: 19 }, (_, index) => new THREE.Vector3()
           .lerpVectors(active.group.position, next.group.position, index / 18).normalize().multiplyScalar(RADIUS - 0.08));
@@ -968,7 +1007,7 @@ export class GameEngine {
         const group = new THREE.Group();
         group.add(line, pulse);
         this.scene.add(group);
-        guide = { group, path, pulse };
+        guide = { group, line, path, pulse };
         this.guides.set(target.id, guide);
       }
       guide.group.visible = active.group.visible && next.group.visible;
