@@ -432,7 +432,7 @@ function renderAppShell(): HTMLElement {
 
     <!-- Floating Lobby BGM & Theme Dock (visible on Title & Menu screens) -->
     <div id="lobby-bgm-dock" class="lobby-bgm-dock" aria-label="主页背景音乐与场景控制">
-      <button id="bgm-toggle-btn" type="button" class="bgm-dock-main" title="开启或静音背景音乐">
+      <button id="bgm-toggle-btn" type="button" class="bgm-dock-main" aria-label="开启或静音背景音乐">
         <span id="bgm-eq-icon" class="bgm-eq-mini" aria-hidden="true">
           <span></span><span></span><span></span><span></span>
         </span>
@@ -440,16 +440,26 @@ function renderAppShell(): HTMLElement {
           <span id="bgm-track-title" class="bgm-track-title">霓虹脉冲</span>
           <span id="bgm-track-sub" class="bgm-track-sub">点击任意处开启 BGM</span>
         </span>
+        <span id="bgm-toggle-tooltip" class="dock-tooltip dock-tooltip-left" role="tooltip">开启或静音背景音乐</span>
       </button>
-      <button id="bgm-next-btn" type="button" class="bgm-dock-icon-btn" title="切换下一首 BGM" aria-label="切换下一首 BGM">
+      <button id="bgm-next-btn" type="button" class="bgm-dock-icon-btn" aria-label="切换下一首 BGM">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
           <path d="M5 4l10 8-10 8V4zM19 5v14" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
+        <span class="dock-tooltip dock-tooltip-right" role="tooltip">切换下一首 BGM</span>
       </button>
-      <button id="title-reroll-theme-btn" type="button" class="bgm-dock-icon-btn" title="随机切换背景靶场风格" aria-label="随机切换背景靶场风格">
+      <button id="title-reroll-theme-btn" type="button" class="bgm-dock-icon-btn" aria-label="随机切换背景靶场风格">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
           <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
+        <span class="dock-tooltip dock-tooltip-right dock-tooltip-theme" role="tooltip">
+          <span class="dock-tooltip-head">
+            <span id="dock-theme-swatch" class="theme-swatch dock-tooltip-swatch"></span>
+            <span class="dock-tooltip-title">切换靶场主题</span>
+            <span class="dock-tooltip-tag">开局自动随机</span>
+          </span>
+          <span id="dock-theme-name" class="dock-tooltip-sub">—</span>
+        </span>
       </button>
     </div>
 
@@ -472,7 +482,7 @@ function renderAppShell(): HTMLElement {
             </div>
             <p class="brand-subtitle">选择练枪模式、节拍速度与时长，开局自带 4 拍倒数与纯电子鼓点律动</p>
           </div>
-          <button id="practice-settings-btn" type="button" class="btn-open-settings" title="打开操作、准星与音频设置">
+          <button id="practice-settings-btn" type="button" class="btn-open-settings" aria-label="打开操作、准星与音频设置">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
               <circle cx="12" cy="12" r="3.2" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
@@ -560,7 +570,7 @@ function renderAppShell(): HTMLElement {
               <span class="legend-pill"><span class="legend-dot drum"></span>间奏重拍</span>
               <span class="legend-pill"><span class="legend-dot crit"></span>靶心暴击 CRIT</span>
             </div>
-            <button id="menu-settings-btn" type="button" class="btn-open-settings" title="打开操作、准星与音频设置">
+            <button id="menu-settings-btn" type="button" class="btn-open-settings" aria-label="打开操作、准星与音频设置">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
                 <circle cx="12" cy="12" r="3.2" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-linecap="round" stroke-linejoin="round" />
@@ -1126,11 +1136,14 @@ function bootstrap(): void {
 
     lobbyBgmDock: document.getElementById('lobby-bgm-dock') as HTMLElement,
     bgmToggleBtn: document.getElementById('bgm-toggle-btn') as HTMLButtonElement,
+    bgmToggleTooltip: document.getElementById('bgm-toggle-tooltip') as HTMLElement,
     bgmEqIcon: document.getElementById('bgm-eq-icon') as HTMLElement,
     bgmTrackTitle: document.getElementById('bgm-track-title') as HTMLElement,
     bgmTrackSub: document.getElementById('bgm-track-sub') as HTMLElement,
     bgmNextBtn: document.getElementById('bgm-next-btn') as HTMLButtonElement,
     titleRerollThemeBtn: document.getElementById('title-reroll-theme-btn') as HTMLButtonElement,
+    dockThemeSwatch: document.getElementById('dock-theme-swatch') as HTMLElement,
+    dockThemeName: document.getElementById('dock-theme-name') as HTMLElement,
 
     menuOverlay: document.getElementById('menu-overlay') as HTMLElement,
     practiceSetupOverlay: document.getElementById('practice-setup-overlay') as HTMLElement,
@@ -1275,9 +1288,10 @@ function bootstrap(): void {
 
     const swatchBg = `linear-gradient(135deg, ${ui.swatch[0]} 0%, ${ui.swatch[1]} 55%, ${ui.swatch[2]} 100%)`;
     el.hudThemeToastSwatch.style.background = swatchBg;
+    el.dockThemeSwatch.style.background = swatchBg;
+    el.dockThemeName.textContent = theme.label;
 
     const rerollLabel = `切换靶场主题（当前：${theme.label} · 开局自动随机）`;
-    el.titleRerollThemeBtn.title = rerollLabel;
     el.titleRerollThemeBtn.setAttribute('aria-label', rerollLabel);
   }
 
@@ -1317,14 +1331,19 @@ function bootstrap(): void {
     el.bgmTrackTitle.textContent = `${track.name} · ${track.genre}`;
     if (muted) {
       el.bgmTrackSub.textContent = 'BGM 已静音 · 点击开启';
+      el.bgmToggleTooltip.textContent = '点击开启背景音乐';
     } else if (settings.lobbyBgmVolume <= 0.001) {
       el.bgmTrackSub.textContent = `${track.bpm} BPM · 音量 0%`;
+      el.bgmToggleTooltip.textContent = '点击静音背景音乐';
     } else if (waiting) {
       el.bgmTrackSub.textContent = `${track.bpm} BPM · 点击任意处渐入`;
+      el.bgmToggleTooltip.textContent = '点击开启背景音乐';
     } else if (playing) {
       el.bgmTrackSub.textContent = `${track.bpm} BPM · 播放中`;
+      el.bgmToggleTooltip.textContent = '点击静音背景音乐';
     } else {
       el.bgmTrackSub.textContent = `${track.bpm} BPM`;
+      el.bgmToggleTooltip.textContent = '点击静音背景音乐';
     }
     el.lobbyBgmDock.classList.toggle('is-muted', muted);
     el.lobbyBgmDock.classList.toggle('is-playing', playing);
