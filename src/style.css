@@ -1459,6 +1459,60 @@ input[type='range'] {
   color: #7dfce0;
 }
 
+.share-modal-layer {
+  z-index: 45;
+  background: rgba(4, 8, 18, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.share-modal-card {
+  width: min(820px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.share-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.share-modal-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.share-modal-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.share-preview-frame {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #060b18;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+}
+
+.share-preview-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.share-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
 .grade-badge {
   width: 68px;
   height: 68px;

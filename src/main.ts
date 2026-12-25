@@ -23,6 +23,11 @@ import {
   type PersonalBestRecord,
 } from './game/records';
 import {
+  copyImageBlobToClipboard,
+  downloadBlob,
+  renderShareCardBlob,
+} from './game/shareCard';
+import {
   SENSITIVITY_PROFILES,
   clampSensitivity,
   computeCmPer360,
@@ -1036,6 +1041,33 @@ function renderAppShell(): HTMLElement {
         </div>
       </div>
     </div>
+
+    <!-- Share Card Preview Modal -->
+    <div id="share-card-overlay" class="overlay-layer share-modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+      <div class="panel-card share-modal-card">
+        <div class="share-modal-header">
+          <div>
+            <div id="share-modal-title" class="share-modal-title">战绩分享卡片</div>
+            <div class="share-modal-sub">可直接复制高清图片粘贴到 QQ / 微信 / Discord，或保存本地 PNG</div>
+          </div>
+          <button id="share-close-btn" type="button" class="btn-icon-close" aria-label="关闭分享窗口">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="share-preview-frame">
+          <img id="share-preview-img" class="share-preview-img" alt="NoteShot 战绩卡片预览" />
+        </div>
+
+        <div class="share-modal-actions">
+          <button id="share-copy-text-btn" type="button" class="btn-secondary">复制文字</button>
+          <button id="share-download-btn" type="button" class="btn-secondary">保存 PNG</button>
+          <button id="share-copy-img-btn" type="button" class="btn-primary">复制图片</button>
+        </div>
+      </div>
+    </div>
   `;
 
   return root;
@@ -1055,6 +1087,11 @@ function bootstrap(): void {
   let activePlayMode: PlayMode = 'manual';
   let lastResults: ResultsSummary | null = null;
   let lastResultsIsNewBest = false;
+  let lastResultsIsFirstClear = false;
+  let lastResultsScoreDelta = 0;
+  let shareModalOpen = false;
+  let currentShareBlob: Blob | null = null;
+  let currentShareUrl: string | null = null;
   let shareResetTimer: number | null = null;
   let previewInlinePaused = false;
   let lastHudSongTime = 0;
@@ -1214,6 +1251,12 @@ function bootstrap(): void {
     resLatePct: document.getElementById('res-late-pct') as HTMLElement,
     resultsShareBtn: document.getElementById('results-share-btn') as HTMLButtonElement,
     resultsShareLabel: document.getElementById('results-share-label') as HTMLElement,
+    shareCardOverlay: document.getElementById('share-card-overlay') as HTMLElement,
+    shareCloseBtn: document.getElementById('share-close-btn') as HTMLButtonElement,
+    sharePreviewImg: document.getElementById('share-preview-img') as HTMLImageElement,
+    shareCopyImgBtn: document.getElementById('share-copy-img-btn') as HTMLButtonElement,
+    shareDownloadBtn: document.getElementById('share-download-btn') as HTMLButtonElement,
+    shareCopyTextBtn: document.getElementById('share-copy-text-btn') as HTMLButtonElement,
     resultsRetryBtn: document.getElementById('results-retry-btn') as HTMLButtonElement,
     resultsMenuBtn: document.getElementById('results-menu-btn') as HTMLButtonElement,
     practiceRecordBadge: document.getElementById('practice-record-badge') as HTMLElement,
@@ -2083,6 +2126,8 @@ function bootstrap(): void {
     }
     lastResults = results;
     lastResultsIsNewBest = false;
+    lastResultsIsFirstClear = false;
+    lastResultsScoreDelta = 0;
 
     const recordOutcome = currentBundle
       ? saveRunRecord(
@@ -2094,6 +2139,8 @@ function bootstrap(): void {
     if (recordOutcome) {
       const showNewBest = recordOutcome.isNewBestScore && !recordOutcome.isFirstClear;
       lastResultsIsNewBest = recordOutcome.isNewBestScore;
+      lastResultsIsFirstClear = recordOutcome.isFirstClear;
+      lastResultsScoreDelta = recordOutcome.scoreDelta;
       el.resNewBestBadge.classList.toggle('hidden', !recordOutcome.isNewBestScore);
       el.resNewBestBadge.textContent = recordOutcome.isFirstClear ? '首次纪录' : 'NEW BEST';
 
@@ -2471,12 +2518,17 @@ function bootstrap(): void {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && shareModalOpen) {
+      event.preventDefault();
+      closeShareModal();
+      return;
+    }
     if (event.key === 'Escape' && settingsOpen) {
       event.preventDefault();
       closeSettingsModal();
       return;
     }
-    if (settingsOpen) return;
+    if (settingsOpen || shareModalOpen) return;
     if (screen === 'playing' && activePlayMode === 'auto_preview') {
       if (event.code === 'Space') {
         event.preventDefault();
@@ -2587,7 +2639,81 @@ function bootstrap(): void {
     }
   }
 
+  function closeShareModal(): void {
+    shareModalOpen = false;
+    el.shareCardOverlay.classList.add('hidden');
+  }
+
+  function flashShareButton(btn: HTMLButtonElement, successText: string, defaultText: string): void {
+    if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
+    btn.textContent = successText;
+    shareResetTimer = window.setTimeout(() => {
+      btn.textContent = defaultText;
+      shareResetTimer = null;
+    }, 2000);
+  }
+
   el.resultsShareBtn.addEventListener('click', async () => {
+    if (!lastResults) return;
+    el.resultsShareLabel.textContent = '生成卡片中…';
+    try {
+      const bpm = currentBundle?.level.bpm ? Math.round(currentBundle.level.bpm) : undefined;
+      const blob = await renderShareCardBlob({
+        results: lastResults,
+        sourceLabel: SOURCE_LABELS[lastResults.sourceMode],
+        bpm,
+        isNewBest: lastResultsIsNewBest,
+        isFirstClear: lastResultsIsFirstClear,
+        scoreDelta: lastResultsScoreDelta,
+        theme: engine?.getTheme(),
+      });
+      if (currentShareUrl) URL.revokeObjectURL(currentShareUrl);
+      currentShareBlob = blob;
+      currentShareUrl = URL.createObjectURL(blob);
+      el.sharePreviewImg.src = currentShareUrl;
+      el.shareCopyImgBtn.textContent = '复制图片';
+      el.shareCopyTextBtn.textContent = '复制文字';
+      el.shareDownloadBtn.textContent = '保存 PNG';
+      shareModalOpen = true;
+      el.shareCardOverlay.classList.remove('hidden');
+    } catch {
+      const bpm = currentBundle?.level.bpm ? Math.round(currentBundle.level.bpm) : undefined;
+      const shareText = formatShareResultsText(lastResults, { bpm, isNewBest: lastResultsIsNewBest });
+      const ok = await copyTextToClipboard(shareText);
+      flashShareButton(el.resultsShareBtn, ok ? '已复制文字 ✓' : '分享失败', '分享战绩');
+      return;
+    }
+    el.resultsShareLabel.textContent = '分享战绩';
+  });
+
+  el.shareCloseBtn.addEventListener('click', () => {
+    closeShareModal();
+  });
+
+  el.shareCardOverlay.addEventListener('click', (event) => {
+    if (event.target === el.shareCardOverlay) {
+      closeShareModal();
+    }
+  });
+
+  el.shareCopyImgBtn.addEventListener('click', async () => {
+    if (!currentShareBlob) return;
+    const ok = await copyImageBlobToClipboard(currentShareBlob);
+    if (ok) {
+      flashShareButton(el.shareCopyImgBtn, '已复制图片，去粘贴 ✓', '复制图片');
+    } else {
+      flashShareButton(el.shareCopyImgBtn, '浏览器不支持，请点保存 PNG', '复制图片');
+    }
+  });
+
+  el.shareDownloadBtn.addEventListener('click', () => {
+    if (!currentShareBlob || !lastResults) return;
+    const safeTitle = lastResults.title.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) || 'result';
+    downloadBlob(currentShareBlob, `NoteShot-${safeTitle}-${lastResults.grade}.png`);
+    flashShareButton(el.shareDownloadBtn, '已保存 PNG ✓', '保存 PNG');
+  });
+
+  el.shareCopyTextBtn.addEventListener('click', async () => {
     if (!lastResults) return;
     const bpm = currentBundle?.level.bpm ? Math.round(currentBundle.level.bpm) : undefined;
     const shareText = formatShareResultsText(lastResults, {
@@ -2595,18 +2721,7 @@ function bootstrap(): void {
       isNewBest: lastResultsIsNewBest,
     });
     const ok = await copyTextToClipboard(shareText);
-    if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
-    if (ok) {
-      el.resultsShareBtn.classList.add('copied');
-      el.resultsShareLabel.textContent = '已复制，去分享 ✓';
-    } else {
-      el.resultsShareLabel.textContent = '分享失败';
-    }
-    shareResetTimer = window.setTimeout(() => {
-      el.resultsShareBtn.classList.remove('copied');
-      el.resultsShareLabel.textContent = '分享战绩';
-      shareResetTimer = null;
-    }, 2000);
+    flashShareButton(el.shareCopyTextBtn, ok ? '已复制文字 ✓' : '复制失败', '复制文字');
   });
 
   el.resultsMenuBtn.addEventListener('click', () => {

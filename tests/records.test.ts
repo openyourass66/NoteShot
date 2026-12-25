@@ -105,5 +105,7 @@ describe('personal best records', () => {
     expect(text).toContain('https://noteshot.zxssssbfl.top');
     expect(formatShareResultsText(results(), { url: 'https://example.test' })).toContain('https://example.test');
     expect(formatShareResultsText(results(), { url: '' })).not.toContain('https://');
+    const practiceText = formatShareResultsText(results({ title: '随机练枪 · 微调点射 (120 BPM / 30s)' }), { bpm: 120 });
+    expect(practiceText.match(/120 BPM/g)?.length).toBe(1);
   });
 });

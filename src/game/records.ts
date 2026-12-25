@@ -157,13 +157,20 @@ export function formatShareResultsText(
   results: ResultsSummary,
   options: { bpm?: number; isNewBest?: boolean; url?: string } = {},
 ): string {
+  const hasBpmInTitle = /\bbpm\b/i.test(results.title);
+  const bpmSuffix =
+    options.bpm === undefined || hasBpmInTitle ? '' : ` · ${Math.round(options.bpm)} BPM`;
+  const reactionText =
+    results.hits > 0 && results.avgReactionMs > 0
+      ? `${Math.round(results.avgReactionMs)} ms`
+      : '--';
   const lines = [
-    `🎵 ${results.title}${options.bpm === undefined ? '' : ` · ${options.bpm} BPM`}`,
-    `评级 ${results.grade}  |  得分 ${Math.round(results.score).toLocaleString('en-US')}${options.isNewBest ? '  ✨ 新纪录' : ''}`,
-    `命中率 ${results.accuracyPct.toFixed(1)}%  |  靶心率 ${results.bullseyePct.toFixed(1)}%  |  最大连击 ${results.maxCombo}`,
-    `节拍精准 ${results.perfectPct.toFixed(1)}%  |  平均反应 ${Math.round(results.avgReactionMs)} ms`,
+    `🎯 NoteShot 战绩 | ${results.title}${bpmSuffix}`,
+    `🏆 评级 ${results.grade}  ·  得分 ${Math.round(results.score).toLocaleString('en-US')}${options.isNewBest ? '  ✨ 新纪录' : ''}`,
+    `⚡ 命中率 ${results.accuracyPct.toFixed(1)}%  ·  靶心率 ${results.bullseyePct.toFixed(1)}%  ·  最大连击 ${results.maxCombo}x`,
+    `🎵 节拍精准 ${results.perfectPct.toFixed(1)}%  ·  平均反应 ${reactionText}`,
   ];
   const url = options.url === undefined ? 'https://noteshot.zxssssbfl.top' : options.url;
-  if (url) lines.push(url);
+  if (url) lines.push(`🔗 ${url}`);
   return lines.join('\n');
 }
