@@ -1,10 +1,13 @@
 import type { AudioAnalysisData } from '../audio/analyzer';
+import { isBassProgram, isPercussiveOrFxProgram } from '../audio/gmInstruments';
+import { isPolyphonicNotes } from '../audio/noteflowImport';
 import { GOOD_WINDOW_S } from '../game/scoring';
 import type {
   LevelData,
   LevelTarget,
   NoteFlowImportResult,
   NoteFlowNote,
+  PolyphonicChartMode,
   Section,
   SourceMode,
   TargetSource,
@@ -23,6 +26,7 @@ interface LevelParams {
   sourceMode: SourceMode;
   analysis: AudioAnalysisData;
   noteflow?: NoteFlowImportResult;
+  chartMode?: PolyphonicChartMode;
 }
 
 interface Cue {
@@ -32,6 +36,14 @@ interface Cue {
   noteDuration: number;
   source: TargetSource;
   isAccent: boolean;
+  isChord?: boolean;
+}
+
+type NoteSpan = Pick<NoteFlowNote, 'start_s' | 'end_s'>;
+
+interface ChordEvent extends NoteSpan {
+  note: NoteFlowNote;
+  isChord: boolean;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -76,12 +88,27 @@ function inRhythmicRun(interval: number): boolean {
   return interval >= MIN_TARGET_INTERVAL - EPSILON && interval <= 0.30 + EPSILON;
 }
 
-function cleanNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
-  const sorted = input.filter(note =>
+function sortedPlayableNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
+  return input.filter(note =>
     Number.isFinite(note.start_s) && Number.isFinite(note.end_s) && Number.isFinite(note.midi) &&
     note.start_s >= 0 && note.start_s < duration && note.end_s > note.start_s &&
     note.midi >= 0 && note.midi <= 127 && Number.isFinite(note.velocity))
     .sort((a, b) => a.start_s - b.start_s);
+}
+
+function removeShortNotes(notes: NoteFlowNote[]): NoteFlowNote[] {
+  return notes.filter((note, i) => {
+    const length = noteLength(note);
+    if (length >= 0.065 || (length >= 0.045 && note.velocity >= 55)) return true;
+    const before = notes[i - 1];
+    const after = notes[i + 1];
+    return before && after && inRhythmicRun(note.start_s - before.start_s) &&
+      inRhythmicRun(after.start_s - note.start_s);
+  });
+}
+
+function cleanNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
+  const sorted = sortedPlayableNotes(input, duration);
   const merged: NoteFlowNote[] = [];
   for (const note of sorted) {
     const previous = merged.at(-1);
@@ -94,14 +121,7 @@ function cleanNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
     }
   }
 
-  const audible = merged.filter((note, i) => {
-    const length = noteLength(note);
-    if (length >= 0.065 || (length >= 0.045 && note.velocity >= 55)) return true;
-    const before = merged[i - 1];
-    const after = merged[i + 1];
-    return before && after && inRhythmicRun(note.start_s - before.start_s) &&
-      inRhythmicRun(after.start_s - note.start_s);
-  });
+  const audible = removeShortNotes(merged);
 
   const cleaned: NoteFlowNote[] = [];
   for (const [index, note] of audible.entries()) {
@@ -130,6 +150,98 @@ function cleanNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
   return cleaned;
 }
 
+function clusterChords(notes: NoteFlowNote[]): ChordEvent[] {
+  const chords: ChordEvent[] = [];
+  for (let first = 0; first < notes.length;) {
+    const initial = notes[first];
+    let end_s = initial.end_s;
+    let strongest = initial;
+    let isChord = false;
+    let next = first + 1;
+    for (; next < notes.length; next++) {
+      const note = notes[next];
+      const gap = note.start_s - notes[next - 1].start_s;
+      if (gap > 0.030 + EPSILON && (gap > 0.055 + EPSILON || note.start_s >= end_s)) break;
+      end_s = Math.max(end_s, note.end_s);
+      if (note.velocity > strongest.velocity) strongest = note;
+      if (note.midi !== initial.midi) isChord = true;
+    }
+    let representative = strongest;
+    for (let i = first; i < next; i++) {
+      const note = notes[i];
+      if (strongest.velocity - note.velocity < 18 &&
+        (note.midi > representative.midi || (note.midi === representative.midi && note.velocity > representative.velocity))) {
+        representative = note;
+      }
+    }
+    chords.push({ start_s: initial.start_s, end_s, note: representative, isChord });
+    first = next;
+  }
+  return chords;
+}
+
+function upperVoice(events: ChordEvent[], notes: NoteFlowNote[]): ChordEvent[] {
+  const endsByPitch = new Float64Array(128);
+  let cursor = 0;
+  const exposed = events.filter(event => {
+    while (cursor < notes.length && notes[cursor].start_s < event.start_s - 0.055) {
+      const { midi, end_s } = notes[cursor++];
+      endsByPitch[Math.floor(midi)] = Math.max(endsByPitch[Math.floor(midi)], end_s);
+    }
+    for (let pitch = Math.ceil(event.note.midi + 7); pitch < endsByPitch.length; pitch++) {
+      if (endsByPitch[pitch] > event.start_s + 0.04) return false;
+    }
+    return true;
+  });
+  return exposed.filter((event, i) => {
+    const before = exposed[i - 1];
+    const after = exposed[i + 1];
+    return !(before && after && event.start_s - before.start_s <= 0.6 + EPSILON &&
+      after.start_s - event.start_s <= 0.6 + EPSILON &&
+      Math.min(before.note.midi, after.note.midi) >= event.note.midi + 12);
+  });
+}
+
+function polyphonicEvents(input: NoteFlowNote[], duration: number, mode: PolyphonicChartMode): ChordEvent[] {
+  let notes = removeShortNotes(sortedPlayableNotes(input, duration));
+  if (mode === 'melody' && new Set(notes.flatMap(note => note.program === undefined ? [] : [note.program])).size >= 2) {
+    const melodic = notes.filter(({ program }) =>
+      program === undefined || (!isBassProgram(program) && !isPercussiveOrFxProgram(program)));
+    if (melodic.length) notes = melodic;
+  }
+  const chords = clusterChords(notes);
+  const events = mode === 'melody' ? upperVoice(chords, notes) : chords;
+  const spaced: ChordEvent[] = [];
+  for (const [i, event] of events.entries()) {
+    const previous = spaced.at(-1);
+    if (!previous || event.start_s - previous.start_s >= MIN_TARGET_INTERVAL - EPSILON) {
+      spaced.push(event);
+      continue;
+    }
+
+    const velocityDelta = event.note.velocity - previous.note.velocity;
+    const higherPitch = event.note.midi > previous.note.midi;
+    let preferEvent = higherPitch;
+    if (mode === 'full') {
+      preferEvent = velocityDelta === 0 ? higherPitch : velocityDelta > 0;
+    } else if (Math.abs(velocityDelta) >= 16) {
+      preferEvent = velocityDelta > 0;
+    } else {
+      const context = spaced.at(-2)?.note.midi ?? events[i + 1]?.note.midi;
+      if (context !== undefined) {
+        const distance = Math.abs(event.note.midi - context) - Math.abs(previous.note.midi - context);
+        preferEvent = distance < 0 || (distance === 0 && higherPitch);
+      }
+    }
+    spaced[spaced.length - 1] = {
+      ...(preferEvent ? event : previous),
+      end_s: Math.max(event.end_s, previous.end_s),
+      isChord: event.isChord || previous.isChord,
+    };
+  }
+  return spaced;
+}
+
 function noteCue(note: NoteFlowNote): Cue {
   return {
     time: note.start_s,
@@ -145,7 +257,8 @@ function markMelodyAccents(melody: Cue[]) {
   for (const [index, cue] of melody.entries()) {
     const previous = melody[index - 1]?.velocity ?? 0;
     const next = melody[index + 1]?.velocity ?? 0;
-    cue.isAccent = cue.velocity >= 0.78 && cue.velocity - Math.max(previous, next) >= 0.10 - EPSILON;
+    cue.isAccent = cue.isChord === true ||
+      (cue.velocity >= 0.78 && cue.velocity - Math.max(previous, next) >= 0.10 - EPSILON);
   }
 }
 
@@ -191,7 +304,7 @@ function spaceOnsets(onsets: Onset[], interval: number): Onset[] {
 }
 
 function interludeCues(
-  notes: NoteFlowNote[], onsets: Onset[], contour: Contour, duration: number,
+  notes: NoteSpan[], onsets: Onset[], contour: Contour, duration: number,
   halfBeat: number, origin: number, snap: boolean,
 ): Cue[] {
   const hits: Onset[] = [];
@@ -339,7 +452,7 @@ function makeSections(
 }
 
 export function generateLevel({
-  title, sourceMode, analysis, noteflow,
+  title, sourceMode, analysis, noteflow, chartMode,
 }: LevelParams): LevelData {
   const duration = Number.isFinite(analysis.duration) ? Math.max(0, analysis.duration) : 0;
   const validTempo = (tempo: number) => tempo > 0 && Number.isFinite(tempo) && Number.isFinite(480 / tempo);
@@ -359,7 +472,13 @@ export function generateLevel({
   const beat = 60 / bpm;
   const origin = beatInfo?.first_beat_s ?? 0;
   const leadTime = clamp(beat * 2.1, 0.90, 1.25);
-  const notes = cleanNotes(noteflow?.notes ?? [], duration);
+  const inputNotes = noteflow?.notes ?? [];
+  const isPolyphonic = chartMode !== undefined || noteflow?.analysisOptions?.mode === 'polyphonic' ||
+    isPolyphonicNotes(inputNotes);
+  const effectiveMode: PolyphonicChartMode = chartMode ?? 'melody';
+  const events = isPolyphonic ? polyphonicEvents(inputNotes, duration, effectiveMode) : undefined;
+  const notes = events ? [] : cleanNotes(inputNotes, duration);
+  const spans = events ?? notes;
   const contour = analysis.melodyContour.filter(point => Number.isFinite(point.time) &&
     Number.isFinite(point.midiPitch) && Number.isFinite(point.energy) &&
     point.time >= 0 && point.time <= duration).sort((a, b) => a.time - b.time);
@@ -370,9 +489,11 @@ export function generateLevel({
     .sort((a, b) => a.time - b.time);
   let melody: Cue[];
   let drums: Cue[];
-  if (notes.length) {
-    melody = notes.map(noteCue);
-    drums = interludeCues(notes, onsets, contour, duration, beat / 2, origin, !!beatInfo);
+  if (spans.length) {
+    melody = events
+      ? events.map(event => ({ ...noteCue(event.note), time: event.start_s, isChord: event.isChord }))
+      : notes.map(noteCue);
+    drums = interludeCues(spans, onsets, contour, duration, beat / 2, origin, !!beatInfo);
   } else {
     drums = autoDrumCues(onsets, contour, duration, beat / 2, origin, !!beatInfo);
     melody = contourCues(contour, rmsTimeline, duration, drums);

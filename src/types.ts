@@ -71,6 +71,31 @@ export interface NoteFlowNote {
   midi: number;
   strength: number | null;
   velocity: number; // 0..127 from NoteFlow
+  program?: number;
+}
+
+export type NoteFlowOutputMode = 'melody' | 'polyphonic';
+export type NoteFlowEngine = 'auto' | 'piano' | 'vocal' | 'multi' | 'basic';
+export type PolyphonicChartMode = 'melody' | 'full';
+
+export interface NoteFlowAnalysisOptions {
+  target?: 'instrument' | 'vocal';
+  source?: string;
+  mode?: NoteFlowOutputMode;
+  engine?: NoteFlowEngine;
+  pitch_min?: number;
+  pitch_max?: number;
+}
+
+export interface NoteFlowTrackOption {
+  id: string;
+  label: string;
+  kind: 'melody' | 'full' | 'program';
+  mode: PolyphonicChartMode;
+  program?: number;
+  noteCount: number;
+  minMidi: number;
+  maxMidi: number;
 }
 
 export interface MidiTrackInfo {
@@ -114,6 +139,10 @@ export interface NoteFlowImportResult {
   notes: NoteFlowNote[];
   beat?: NoteFlowBeat;
   uncertain: NoteFlowUncertainRegion[];
+  analysisOptions?: NoteFlowAnalysisOptions;
+  selectedTrack?: string;
+  instrument?: string;
+  audioSourceTrack?: string;
   /** Extracted audio buffers when importing a .noteflow project archive */
   originalAudioBytes?: ArrayBuffer;
   drumsAudioBytes?: ArrayBuffer;

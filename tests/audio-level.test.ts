@@ -2,7 +2,11 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import { analyzeAudioBuffer, analyzePcmData, type AudioAnalysisData } from '../src/audio/analyzer';
 import { BUILTIN_TRACKS, generateBuiltinTrack } from '../src/audio/builtinTracks';
-import { parseNoteFlowArchive, parseNoteFlowJson } from '../src/audio/noteflowImport';
+import { getGmInstrumentName } from '../src/audio/gmInstruments';
+import {
+  getNoteFlowChartOptions, isNoteFlowPolyphonic, isPolyphonicNotes, parseNoteFlowArchive,
+  parseNoteFlowJson, resolveNoteFlowSelection,
+} from '../src/audio/noteflowImport';
 import { SoundEngine } from '../src/game/soundEngine';
 import { generateLevel } from '../src/level/generator';
 import type { GameSettings, LevelData, LevelTarget, NoteFlowImportResult, NoteFlowNote } from '../src/types';
@@ -285,6 +289,44 @@ function expectPlayable(level: LevelData) {
 }
 
 describe('NoteFlow JSON', () => {
+  it('保留 v3 乐器和分析字段，并优先使用手动校准的节拍', () => {
+    const analysis_options = {
+      target: 'instrument', source: 'native-10', mode: 'polyphonic', engine: 'multi', pitch_min: 0, pitch_max: 100,
+    };
+    const settings = { bpm: 132, first_beat_s: 0.16 };
+    const project = {
+      name: '多轨演奏.M4A', notes: [{ ...earlyNote, program: 0 }, { ...laterNote, program: 127 }],
+      analysis_options, settings, beat, selected_track: 'native-10', instrument: '钢琴',
+    };
+    const result = parseNoteFlowJson(JSON.stringify(project), '备用标题');
+    expect(result).toMatchObject({
+      title: '多轨演奏', analysisOptions: analysis_options, selectedTrack: 'native-10', instrument: '钢琴',
+      beat: { ...settings, reliable: true }, notes: [{ program: 0 }, { program: 127 }],
+    });
+    expect(parseNoteFlowJson(JSON.stringify({ ...project, beat: null })).beat).toEqual(result.beat);
+    const detected = { ...settings, reliable: false };
+    expect(parseNoteFlowJson(JSON.stringify({ ...project, beat: detected })).beat).toEqual(detected);
+    expect(parseNoteFlowJson(JSON.stringify({ ...project, media: { name: '媒体.wav' } })).title).toBe('媒体.wav');
+    expect(parseNoteFlowArchive(zipProject(project), '重命名.noteflow').title).toBe('重命名');
+    expect(parseNoteFlowArchive(zipProject(project), '.noteflow').title).toBe('多轨演奏');
+  });
+
+  it('省略为空或无效的可选字段', () => {
+    const result = parseNoteFlowJson(JSON.stringify({
+      notes: [{ ...earlyNote, program: null }],
+      analysis_options: { target: false, mode: 'mixed', engine: '', source: ' ', pitch_min: -1, pitch_max: 128 },
+      selected_track: null, instrument: ' ', beat, settings: { bpm: 0, first_beat_s: '0' },
+    }));
+    expect(result).toEqual({
+      title: 'NoteFlow 曲目', notes: [{ ...earlyNote, id: '7', velocity: 90 }], beat, uncertain: [],
+    });
+  });
+
+  it.each([-1, 128, 4.5, '40'])('拒绝无效的乐器编号 %j', program => {
+    expect(() => parseNoteFlowJson(JSON.stringify({ notes: [{ ...earlyNote, program }] })))
+      .toThrow(/第 1 个音符的乐器编号/);
+  });
+
   it('接受 UTF-8 文本和 BOM，按起音排序并规范化字段', () => {
     const text = JSON.stringify({
       media: { name: '旋律.wav', duration_s: 7 },
@@ -331,6 +373,44 @@ describe('NoteFlow JSON', () => {
 });
 
 describe('NoteFlow 压缩包', () => {
+  it.each(['native-2', 'native-10'])('从 %s 读取原生音轨并检查 CRC', source => {
+    const path = `audio/${source}.wav`;
+    const native = Uint8Array.of(218, 219, 220);
+    const original = Uint8Array.of(1, 2);
+    const drums = Uint8Array.of(3, 4);
+    const project = { notes: [earlyNote], analysis_options: { source } };
+    const archive = zipSync({
+      'project.json': strToU8(JSON.stringify(project)),
+      'audio/original.wav': original, [path]: native, 'audio/drums.wav': drums,
+    }, { level: 0 }).slice();
+    const result = parseNoteFlowArchive(archive.buffer, '原生音轨.noteflow');
+    expect(result.audioSourceTrack).toBe(source);
+    expect(new Uint8Array(result.originalAudioBytes!)).toEqual(native);
+    expect(new Uint8Array(result.drumsAudioBytes!)).toEqual(drums);
+    const nativeOffset = archive.findIndex((_, i) => native.every((byte, j) => byte === archive[i + j]));
+    expect(nativeOffset).toBeGreaterThan(0);
+    archive[nativeOffset] ^= 1;
+    expect(() => parseNoteFlowArchive(archive.buffer, '坏音轨.noteflow')).toThrow(/压缩包损坏/);
+    const fallback = parseNoteFlowArchive(zipProject(project, { 'audio/original.wav': original }), '回退.noteflow');
+    expect(fallback).not.toHaveProperty('audioSourceTrack');
+    expect(new Uint8Array(fallback.originalAudioBytes!)).toEqual(original);
+    expect(parseNoteFlowArchive(zipProject(project, { [path]: native }), '仅原生音轨.noteflow').audioSourceTrack)
+      .toBe(source);
+  });
+
+  it('读取项目内容前校验 project.json 和 ZIP 目录', () => {
+    const archive = zipProject({ notes: [earlyNote], analysis_options: { source: 'native-2' } });
+    const view = new DataView(archive);
+    const end = archive.byteLength - 22;
+    const directory = view.getUint32(end + 16, true);
+    const projectCrc = view.getUint32(directory + 16, true);
+    view.setUint32(directory + 16, projectCrc ^ 1, true);
+    expect(() => parseNoteFlowArchive(archive, '项目损坏.noteflow')).toThrow(/压缩包损坏/);
+    view.setUint32(directory + 16, projectCrc, true);
+    view.setUint16(end + 10, view.getUint16(end + 10, true) - 1, true);
+    expect(() => parseNoteFlowArchive(archive, '目录损坏.noteflow')).toThrow(/压缩包损坏/);
+  });
+
   it('优先采用编辑后的音符，提取独立的双音频缓冲区', () => {
     const original = Uint8Array.of(11, 22, 33, 44);
     const drums = Uint8Array.of(42, 43, 44);
@@ -377,6 +457,91 @@ describe('NoteFlow 压缩包', () => {
     expect(audioOffset).toBeGreaterThan(0);
     archive[audioOffset] ^= 1;
     expect(() => parseNoteFlowArchive(archive.buffer, '损坏音频.noteflow')).toThrow(/压缩包损坏/);
+  });
+});
+
+describe('NoteFlow 复调谱面', () => {
+  const project = (notes: NoteFlowNote[]): NoteFlowImportResult => ({ title: '复调', notes, uncertain: [] });
+
+  it('单声部无需选择，同乐器持续重叠时提供两种自动谱面', () => {
+    const single = project([note(0, 0.2, 70), note(0.2, 0.4, 72)]);
+    expect(getNoteFlowChartOptions(single)).toEqual([]);
+    expect(resolveNoteFlowSelection(single)).toEqual({ notes: single.notes, chartMode: 'melody' });
+    const notes = [note(0.75, 0.95, 76), note(0, 1, 52), ...single.notes].map(n => ({ ...n, program: 0 }));
+    expect(isPolyphonicNotes(notes)).toBe(true);
+    const sparse = [...notes, ...Array.from({ length: 9 }, (_, i) => note(2 + i, 2.2 + i, 65))];
+    expect(isPolyphonicNotes(sparse)).toBe(false);
+    expect(isNoteFlowPolyphonic({ ...single, analysisOptions: { mode: 'polyphonic' } })).toBe(true);
+    expect(getNoteFlowChartOptions(project(notes))).toEqual([
+      { id: 'auto:melody', label: '智能主旋律（推荐）', kind: 'melody', mode: 'melody', noteCount: 4, minMidi: 52, maxMidi: 76 },
+      { id: 'auto:full', label: '完整复调节拍（高密度）', kind: 'full', mode: 'full', noteCount: 4, minMidi: 52, maxMidi: 76 },
+    ]);
+  });
+
+  it('优先列出旋律音区内的乐器，并可切换到独立声部或完整节拍', () => {
+    const flute = { ...note(1, 1.2, 76), program: 73 };
+    const bass = { ...note(0, 0.2, 43), program: 33 };
+    const violin = { ...note(0.5, 0.7, 98), program: 40 };
+    const effect = { ...note(0.75, 0.95, 72), program: 122 };
+    const multi = project([bass, violin, effect, flute, note(1.25, 1.45, 75)]);
+    const options = getNoteFlowChartOptions(multi);
+    expect(options.slice(2).map(option => option.id)).toEqual(['program:73', 'program:40', 'program:122', 'program:33']);
+    expect(options[2]).toEqual({
+      id: 'program:73', label: '长笛（GM 73）', kind: 'program', mode: 'melody', program: 73,
+      noteCount: 1, minMidi: 76, maxMidi: 76,
+    });
+    expect(resolveNoteFlowSelection(multi, 'program:73'))
+      .toEqual({ notes: [flute], chartMode: 'melody', activeOption: options[2] });
+    expect(resolveNoteFlowSelection(multi, 'auto:full'))
+      .toEqual({ notes: multi.notes, chartMode: 'full', activeOption: options[1] });
+    for (const id of [undefined, 'unknown']) {
+      expect(resolveNoteFlowSelection(multi, id))
+        .toEqual({ notes: multi.notes, chartMode: 'melody', activeOption: options[0] });
+    }
+  });
+
+  it('为完整 GM 编号提供乐器名，并处理越界和小数', () => {
+    expect(Array.from({ length: 128 }, (_, program) => getGmInstrumentName(program))
+      .every(name => /[\u4e00-\u9fff]/.test(name))).toBe(true);
+    expect([-1, 4.9, 107, 999].map(getGmInstrumentName)).toEqual(['钢琴', '电钢琴', '古筝', '枪声']);
+  });
+
+  it.each([0.03, 0.04, 0.05])('合并错拍 %s 秒的和弦并保留重音与代表音时长', delay => {
+    const notes = [note(0.4, 0.7, 50, 82), note(0.4 + delay, 0.6 + delay, 72, 82)];
+    const level = generateLevel({
+      title: '错拍和弦', sourceMode: 'noteflow_hybrid', analysis: makeAnalysis(2),
+      noteflow: { ...project(notes), analysisOptions: { mode: 'polyphonic' } },
+    });
+    expectPlayable(level);
+    expect(level.targets).toMatchObject([{ beatTime: 0.4, midiPitch: 72, isAccent: true }]);
+    expect(level.targets[0].noteDuration).toBeCloseTo(0.2);
+  });
+
+  it('精简持续高声部下方的低音与孤立跳进，完整模式保留更多节拍', () => {
+    const notes = [
+      note(0.3, 1.1, 76), note(0.56, 0.68, 60), note(0.8, 0.98, 64),
+      note(1.2, 1.35, 74), note(1.48, 1.61, 61), note(1.76, 1.98, 77),
+      { ...note(2.4, 2.58, 38), program: 33 }, { ...note(2.7, 2.9, 73), program: 0 },
+    ];
+    const params = {
+      title: '左右手与贝斯', sourceMode: 'noteflow_hybrid' as const, analysis: makeAnalysis(4), noteflow: project(notes),
+    };
+    const melody = generateLevel(params);
+    const full = generateLevel({ ...params, chartMode: 'full' });
+    expectPlayable(melody);
+    expectPlayable(full);
+    expect(melody.targets.map(target => target.midiPitch)).toEqual([76, 74, 77, 73]);
+    expect(full.targets.map(target => target.midiPitch)).toEqual(notes.map(({ midi }) => midi));
+    expect(full.targets.length).toBeGreaterThan(melody.targets.length);
+  });
+
+  it.each(['melody', 'full'] as const)('%s 密集事件去重后保留被合并的和弦重音', chartMode => {
+    const level = generateLevel({
+      title: '密集和弦', sourceMode: 'noteflow_hybrid', analysis: makeAnalysis(2), chartMode,
+      noteflow: project([note(0.4, 0.49, 60, 65), note(0.4, 0.49, 64, 66), note(0.5, 0.7, 74, 90)]),
+    });
+    expectPlayable(level);
+    expect(level.targets).toMatchObject([{ beatTime: 0.5, midiPitch: 74, isAccent: true }]);
   });
 });
 

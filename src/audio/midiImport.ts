@@ -1,6 +1,8 @@
 import type { AudioAnalysisData } from './analyzer';
+import { getGmInstrumentName } from './gmInstruments';
+import { isPolyphonicNotes } from './noteflowImport';
 import { generateLevel } from '../level/generator';
-import type { LoadedSongBundle, MidiImportResult, MidiTrackInfo, NoteFlowNote } from '../types';
+import type { LoadedSongBundle, MidiImportResult, MidiTrackInfo, NoteFlowNote, PolyphonicChartMode } from '../types';
 
 const DEFAULT_TEMPO = 500_000;
 const DRUM_CHANNEL = 9;
@@ -289,20 +291,23 @@ function makeTrack(
   secondsAt: (tick: number) => number, channelBends: PitchBend[][],
 ): MidiTrackInfo {
   const id = 'track-' + index + '-' + group;
+  notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   const isPercussion = notes[0].channel === DRUM_CHANNEL;
+  const gmName = isPercussion ? undefined : getGmInstrumentName(notes[0].program);
   const label = isPercussion ? '打击乐' : group === 'melody' ? '旋律' : '通道 ' + (notes[0].channel + 1);
+  const unnamedLabel = gmName && split && group !== 'melody' ? `${gmName} · ${label}` : label;
   const name = raw.name
     ? (split ? raw.name + ' · ' + label : raw.name)
-    : (isPercussion || split ? label : '音轨 ' + (index + 1));
+    : (isPercussion || split ? unnamedLabel : '音轨 ' + (index + 1));
   let minMidi = 127;
   let maxMidi = 0;
-  notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   const trackNotes = notes.map((note, i): NoteFlowNote => {
     minMidi = Math.min(minMidi, note.pitch);
     maxMidi = Math.max(maxMidi, note.pitch);
     const result: NoteFlowNote = {
       id: id + '-note-' + (i + 1), start_s: secondsAt(note.start), end_s: secondsAt(note.end),
       midi: note.pitch, strength: null, velocity: note.velocity,
+      ...(!isPercussion ? { program: note.program } : {}),
     };
     notePlayback.set(result, {
       program: note.program, gain: note.gain, bendIndex: note.bendIndex, bends: channelBends[note.channel],
@@ -310,10 +315,14 @@ function makeTrack(
     return result;
   });
   return {
-    id, index, name, instrumentName: raw.instrumentName,
+    id, index, name, instrumentName: raw.instrumentName ?? gmName,
     program: isPercussion ? undefined : notes[0].program,
     isPercussion, noteCount: trackNotes.length, minMidi, maxMidi, notes: trackNotes,
   };
+}
+
+export function isMidiTrackPolyphonic(track: MidiTrackInfo): boolean {
+  return isPolyphonicNotes(track.notes);
 }
 
 function melodyScore(track: MidiTrackInfo): number {
@@ -507,6 +516,7 @@ function drumVoice(pitch: number, seed: number): { length: number; signal: (time
 
 export async function buildMidiSongBundle(
   midi: MidiImportResult, selectedTrackId: string, audioCtx: AudioContext, onProgress?: (pct: number) => void,
+  chartMode?: PolyphonicChartMode,
 ): Promise<LoadedSongBundle> {
   const selectedTrack = midi.tracks.find(track => track.id === selectedTrackId)
     ?? midi.tracks.find(track => track.id === midi.defaultTrackId)
@@ -606,6 +616,7 @@ export async function buildMidiSongBundle(
     title: midi.title,
     sourceMode: 'midi',
     analysis,
+    chartMode,
     noteflow: {
       title: midi.title, notes: selectedTrack.notes, uncertain: [],
       beat: { bpm: midi.bpm, first_beat_s: midi.firstBeat_s, reliable: true },

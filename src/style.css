@@ -840,16 +840,23 @@ label:focus-visible {
   color: #e9d5ff;
 }
 
+.noteflow-track-picker,
 .midi-track-picker {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 7px 10px;
   border-radius: var(--radius-sm);
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(192, 132, 252, 0.28);
 }
 
+.noteflow-track-picker {
+  border-color: rgba(255, 183, 3, 0.34);
+}
+
+.noteflow-track-label,
 .midi-track-label {
   flex: 0 0 auto;
   font-size: 12px;
@@ -858,6 +865,11 @@ label:focus-visible {
   white-space: nowrap;
 }
 
+.noteflow-track-label {
+  color: #ffd166;
+}
+
+.noteflow-track-select,
 .midi-track-select {
   flex: 1 1 auto;
   min-width: 0;
@@ -870,6 +882,16 @@ label:focus-visible {
   font-weight: 500;
   outline: none;
   cursor: var(--cursor-pointer);
+}
+
+.midi-mode-select {
+  flex: 0 0 auto;
+  min-width: 124px;
+}
+
+.noteflow-track-select:focus {
+  border-color: rgba(255, 209, 102, 0.78);
+  box-shadow: 0 0 0 2px rgba(255, 183, 3, 0.2);
 }
 
 .midi-track-select:focus {

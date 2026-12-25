@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMidiSongBundle, parseMidiFile } from '../src/audio/midiImport';
+import { buildMidiSongBundle, isMidiTrackPolyphonic, parseMidiFile } from '../src/audio/midiImport';
 import { getBundleRecordKey } from '../src/game/records';
 
 type Event = number[];
@@ -69,7 +69,13 @@ describe('Standard MIDI File import', () => {
     expect(midi.firstBeat_s).toBe(0);
     expect(midi.duration_s).toBeCloseTo(0.375);
     expect(midi.tracks).toHaveLength(3);
-    expect(midi.tracks[0]).toMatchObject({ index: 0, program: 26, minMidi: 60, maxMidi: 60, noteCount: 1 });
+    expect(midi.tracks[0]).toMatchObject({
+      index: 0, program: 26, minMidi: 60, maxMidi: 60, noteCount: 1,
+      name: '爵士电吉他 · 通道 1', instrumentName: '爵士电吉他',
+    });
+    expect(midi.tracks[1]).toMatchObject({ name: '钢琴 · 通道 2', instrumentName: '钢琴' });
+    expect(midi.tracks[2]).toMatchObject({ name: '打击乐' });
+    expect(isMidiTrackPolyphonic(midi.tracks[0])).toBe(false);
     expect(midi.tracks[1].notes[0]).toMatchObject({ midi: 65, velocity: 90, start_s: 0.125, end_s: 0.25 });
     expect(midi.drumNotes).toEqual(midi.tracks[2].notes);
     expect(midi.drumNotes[0]).toMatchObject({ midi: 38, velocity: 112 });
@@ -148,6 +154,26 @@ describe('MIDI song bundle', () => {
     const bass = midi.tracks.find(track => track.name === 'Bass')!;
     const bundle = await buildMidiSongBundle(midi, bass.id, mockAudioContext());
     expect(bundle.level.targets.filter(target => target.source === 'melody')).toMatchObject([{ midiPitch: 40 }]);
+  });
+
+  it('detects overlapping MIDI voices and forwards the requested chart mode', async () => {
+    const midi = parseMidiFile(smf(0, [[
+      event(0, 0xc0, 4), event(0, 0x90, 76, 88),
+      event(192, 0x90, 53, 82), event(96, 0x80, 53, 0),
+      event(96, 0x90, 55, 82), event(96, 0x80, 55, 0),
+      event(96, 0x90, 57, 82), event(96, 0x80, 57, 0),
+      event(288, 0x80, 76, 0), endOfTrack,
+    ]]));
+    expect(midi.tracks[0]).toMatchObject({ instrumentName: '电钢琴', noteCount: 4 });
+    expect(isMidiTrackPolyphonic(midi.tracks[0])).toBe(true);
+    const { defaultTrackId } = midi;
+    const chartPitches = async (chartMode?: 'melody' | 'full') => {
+      const { level } = await buildMidiSongBundle(midi, defaultTrackId, mockAudioContext(), undefined, chartMode);
+      return level.targets.filter(target => target.source === 'melody').map(target => target.midiPitch);
+    };
+    expect(await chartPitches()).toEqual([76]);
+    expect(await chartPitches('melody')).toEqual([76]);
+    expect(await chartPitches('full')).toEqual([76, 53, 55, 57]);
   });
 
   it('renders channel pitch bends continuously through a held note and follows RPN bend sensitivity', async () => {
