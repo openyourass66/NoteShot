@@ -1,4 +1,4 @@
-export type SourceMode = 'builtin' | 'auto' | 'noteflow_hybrid' | 'random_practice';
+export type SourceMode = 'builtin' | 'auto' | 'noteflow_hybrid' | 'midi' | 'random_practice';
 export type PlayMode = 'manual' | 'auto_preview';
 export type TargetMode = 'tap' | 'track';
 export type TargetSource = 'melody' | 'drum';
@@ -71,6 +71,29 @@ export interface NoteFlowNote {
   midi: number;
   strength: number | null;
   velocity: number; // 0..127 from NoteFlow
+}
+
+export interface MidiTrackInfo {
+  id: string;
+  index: number;
+  name: string;
+  instrumentName?: string;
+  program?: number;
+  isPercussion: boolean;
+  noteCount: number;
+  minMidi: number;
+  maxMidi: number;
+  notes: NoteFlowNote[];
+}
+
+export interface MidiImportResult {
+  title: string;
+  bpm: number;
+  duration_s: number;
+  firstBeat_s: number;
+  tracks: MidiTrackInfo[];
+  defaultTrackId: string;
+  drumNotes: NoteFlowNote[];
 }
 
 export interface NoteFlowBeat {

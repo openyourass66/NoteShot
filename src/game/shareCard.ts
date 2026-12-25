@@ -26,6 +26,7 @@ const SOURCE_ACCENT_LABELS: Record<SourceMode, string> = {
   builtin: '内置示范曲',
   auto: '本地音频分析',
   noteflow_hybrid: 'NoteFlow 谱面',
+  midi: 'MIDI 曲谱',
   random_practice: '随机节奏练枪',
 };
 

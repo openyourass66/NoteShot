@@ -28,7 +28,7 @@ export interface RecordUpdateOutcome {
 }
 
 const GRADES: GradeRank[] = ['C', 'B', 'A', 'S'];
-const SOURCE_MODES: SourceMode[] = ['builtin', 'auto', 'noteflow_hybrid', 'random_practice'];
+const SOURCE_MODES: SourceMode[] = ['builtin', 'auto', 'noteflow_hybrid', 'midi', 'random_practice'];
 
 function defaultStorage(): StorageLike | null {
   try {
@@ -64,7 +64,7 @@ export function getPracticeRecordKey(config: RandomPracticeConfig): string {
   return `practice:${config.preset}:${config.bpm}:${config.durationSec}`;
 }
 
-export function getCustomTrackRecordKey(sourceMode: 'auto' | 'noteflow_hybrid', title: string, durationSec: number): string {
+export function getCustomTrackRecordKey(sourceMode: 'auto' | 'noteflow_hybrid' | 'midi', title: string, durationSec: number): string {
   const normalizedTitle = title.trim().replace(/\s+/g, ' ').toLowerCase();
   return `${sourceMode}:${normalizedTitle}:${Math.round(Math.max(0, durationSec))}`;
 }
@@ -79,7 +79,7 @@ export function getBundleRecordKey(
   if (bundle.sourceMode === 'builtin') {
     return getBuiltinTrackRecordKey(builtinTrackId ?? bundle.title);
   }
-  if (bundle.sourceMode === 'auto' || bundle.sourceMode === 'noteflow_hybrid') {
+  if (bundle.sourceMode === 'auto' || bundle.sourceMode === 'noteflow_hybrid' || bundle.sourceMode === 'midi') {
     return getCustomTrackRecordKey(bundle.sourceMode, bundle.title, bundle.level.duration);
   }
   return getBuiltinTrackRecordKey(bundle.title);

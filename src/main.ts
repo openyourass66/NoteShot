@@ -2,6 +2,7 @@ import './style.css';
 import { analyzeAudioBuffer } from './audio/analyzer';
 import { BUILTIN_TRACKS, generateBuiltinTrack } from './audio/builtinTracks';
 import { LobbyBgmEngine } from './audio/lobbyBgm';
+import { buildMidiSongBundle, parseMidiFile } from './audio/midiImport';
 import { parseNoteFlowArchive, parseNoteFlowJson } from './audio/noteflowImport';
 import {
   DEFAULT_PRACTICE_CONFIG,
@@ -43,6 +44,7 @@ import type {
   HudSnapshot,
   JudgmentKind,
   LoadedSongBundle,
+  MidiImportResult,
   NoteFlowImportResult,
   PlayMode,
   PracticeBpm,
@@ -263,6 +265,7 @@ const SOURCE_LABELS: Record<LoadedSongBundle['sourceMode'], string> = {
   builtin: '内置测试曲',
   auto: '前端自动分析',
   noteflow_hybrid: 'NoteFlow 混合谱面',
+  midi: 'MIDI 曲谱',
   random_practice: '随机节奏练枪',
 };
 
@@ -407,7 +410,7 @@ function renderAppShell(): HTMLElement {
         <div class="title-footer-hint">
           <span>快速练枪支持 6 种随机节奏模式</span>
           <span class="hint-sep" aria-hidden="true">·</span>
-          <span>选曲大厅支持 .noteflow / MP3 / WAV</span>
+          <span>选曲大厅支持 MP3 / WAV / .noteflow / .mid</span>
         </div>
       </div>
 
@@ -602,9 +605,9 @@ function renderAppShell(): HTMLElement {
           </div>
 
           <label id="audio-dropzone" class="dropzone compact-dropzone">
-            <input id="audio-file-input" type="file" multiple accept=".mp3,.wav,audio/mpeg,audio/wav,.noteflow,.json,application/json" />
-            <div class="dropzone-main">拖入或点击导入本地音频 / NoteFlow 曲谱</div>
-            <div class="dropzone-sub">支持 .noteflow 项目包、MP3 / WAV，或同时选择音频 + NoteFlow JSON（纯本地解析）</div>
+            <input id="audio-file-input" type="file" multiple accept=".mp3,.wav,audio/mpeg,audio/wav,.noteflow,.mid,.midi,audio/midi,audio/x-midi,.json,application/json" />
+            <div class="dropzone-main">拖入或点击导入本地音频 / .noteflow / .mid</div>
+            <div class="dropzone-sub">支持 MP3 / WAV、.noteflow 项目包、.mid 曲谱（纯本地解析）</div>
           </label>
 
           <div id="local-audio-chip" class="file-chip-row hidden">
@@ -615,6 +618,16 @@ function renderAppShell(): HTMLElement {
           <div id="noteflow-chip" class="file-chip-row noteflow hidden">
             <span id="noteflow-name"></span>
             <button id="clear-nf-btn" type="button" class="chip-clear-btn">移除</button>
+          </div>
+
+          <div id="midi-chip" class="file-chip-row midi hidden">
+            <span id="midi-name"></span>
+            <button id="clear-midi-btn" type="button" class="chip-clear-btn">移除</button>
+          </div>
+
+          <div id="midi-track-picker" class="midi-track-picker hidden">
+            <label for="midi-track-select" class="midi-track-label">靶位轨道</label>
+            <select id="midi-track-select" class="midi-track-select" aria-label="选择 MIDI 靶位轨道"></select>
           </div>
         </div>
 
@@ -1077,6 +1090,9 @@ function bootstrap(): void {
   let uploadedAudioFile: File | null = null;
   let importedNoteFlow: NoteFlowImportResult | null = null;
   let importedNoteFlowLabel = '';
+  let importedMidi: MidiImportResult | null = null;
+  let importedMidiLabel = '';
+  let selectedMidiTrackId = '';
   let currentBundle: LoadedSongBundle | null = null;
   let activePlayMode: PlayMode = 'manual';
   let lastResults: ResultsSummary | null = null;
@@ -1207,6 +1223,12 @@ function bootstrap(): void {
     noteflowChip: document.getElementById('noteflow-chip') as HTMLElement,
     noteflowName: document.getElementById('noteflow-name') as HTMLElement,
     clearNfBtn: document.getElementById('clear-nf-btn') as HTMLButtonElement,
+
+    midiChip: document.getElementById('midi-chip') as HTMLElement,
+    midiName: document.getElementById('midi-name') as HTMLElement,
+    clearMidiBtn: document.getElementById('clear-midi-btn') as HTMLButtonElement,
+    midiTrackPicker: document.getElementById('midi-track-picker') as HTMLElement,
+    midiTrackSelect: document.getElementById('midi-track-select') as HTMLSelectElement,
 
     menuStatus: document.getElementById('menu-status') as HTMLElement,
     menuStatusText: document.getElementById('menu-status-text') as HTMLElement,
@@ -1837,9 +1859,33 @@ function bootstrap(): void {
   setSettingsTab(activeSettingsTab);
   syncSettingsUI();
 
+  function clearImportedMidi(): void {
+    importedMidi = null;
+    importedMidiLabel = '';
+    selectedMidiTrackId = '';
+    el.midiTrackSelect.innerHTML = '';
+  }
+
+  function renderMidiTrackOptions(): void {
+    el.midiTrackSelect.innerHTML = '';
+    if (!importedMidi) return;
+    for (const track of importedMidi.tracks) {
+      const option = document.createElement('option');
+      option.value = track.id;
+      const tags: string[] = [];
+      if (track.id === importedMidi.defaultTrackId) tags.push('自动主旋律');
+      if (track.isPercussion) tags.push('打击乐');
+      else if (track.instrumentName) tags.push(track.instrumentName);
+      const tagSuffix = tags.length ? ` · ${tags.join(' / ')}` : '';
+      option.textContent = `${track.name}${tagSuffix}（${track.noteCount} 音符）`;
+      el.midiTrackSelect.appendChild(option);
+    }
+    el.midiTrackSelect.value = selectedMidiTrackId || importedMidi.defaultTrackId;
+  }
+
   function refreshTrackSelectionUI(): void {
     const cards = el.trackList.querySelectorAll<HTMLButtonElement>('.track-option');
-    const usingBuiltin = !uploadedAudioFile && !importedNoteFlow?.originalAudioBytes;
+    const usingBuiltin = !uploadedAudioFile && !importedNoteFlow?.originalAudioBytes && !importedMidi;
     cards.forEach((btn) => {
       btn.classList.toggle('selected', usingBuiltin && btn.dataset.trackId === selectedBuiltinId);
     });
@@ -1857,6 +1903,18 @@ function bootstrap(): void {
     } else {
       el.noteflowChip.classList.add('hidden');
     }
+
+    if (importedMidi) {
+      el.midiChip.classList.remove('hidden');
+      el.midiName.textContent = `MIDI：${importedMidiLabel}（${Math.round(importedMidi.bpm)} BPM · ${importedMidi.tracks.length} 轨）`;
+      el.midiTrackPicker.classList.remove('hidden');
+      if (el.midiTrackSelect.value !== selectedMidiTrackId) {
+        el.midiTrackSelect.value = selectedMidiTrackId || importedMidi.defaultTrackId;
+      }
+    } else {
+      el.midiChip.classList.add('hidden');
+      el.midiTrackPicker.classList.add('hidden');
+    }
   }
 
   el.trackList.addEventListener('click', (event) => {
@@ -1864,6 +1922,7 @@ function bootstrap(): void {
     if (!btn?.dataset.trackId) return;
     selectedBuiltinId = btn.dataset.trackId;
     uploadedAudioFile = null;
+    clearImportedMidi();
     if (importedNoteFlow?.originalAudioBytes) {
       importedNoteFlow = null;
       importedNoteFlowLabel = '';
@@ -1872,11 +1931,37 @@ function bootstrap(): void {
     refreshTrackSelectionUI();
   });
 
+  async function handleMidiFile(file: File): Promise<boolean> {
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseMidiFile(buffer, file.name);
+      importedMidi = parsed;
+      importedMidiLabel = file.name;
+      selectedMidiTrackId = parsed.defaultTrackId;
+      uploadedAudioFile = null;
+      importedNoteFlow = null;
+      importedNoteFlowLabel = '';
+      renderMidiTrackOptions();
+      const activeTrack = parsed.tracks.find((track) => track.id === selectedMidiTrackId) ?? parsed.tracks[0];
+      showStatus(
+        'info',
+        `已导入 MIDI（${Math.round(parsed.bpm)} BPM，共 ${parsed.tracks.length} 轨，当前主轨：${activeTrack?.name ?? '默认轨道'}），可直接开始游戏。`,
+      );
+      refreshTrackSelectionUI();
+      return true;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'MIDI 文件解析失败';
+      showStatus('error', `MIDI 导入失败：${message}`);
+      return false;
+    }
+  }
+
   async function handleNoteFlowJsonFile(file: File): Promise<boolean> {
     try {
       const text = await file.text();
       importedNoteFlow = parseNoteFlowJson(text, file.name.replace(/\.json$/i, ''));
       importedNoteFlowLabel = file.name;
+      clearImportedMidi();
       refreshTrackSelectionUI();
       return true;
     } catch (err) {
@@ -1892,6 +1977,7 @@ function bootstrap(): void {
       importedNoteFlow = parseNoteFlowArchive(buffer, file.name);
       importedNoteFlowLabel = file.name;
       uploadedAudioFile = null;
+      clearImportedMidi();
       const stemHint = importedNoteFlow.drumsAudioBytes ? '含纯鼓轨' : '含原曲音频';
       showStatus('info', `已导入 .noteflow 项目（${importedNoteFlow.notes.length} 个音符，${stemHint}），可直接开始游戏。`);
       refreshTrackSelectionUI();
@@ -1913,6 +1999,12 @@ function bootstrap(): void {
       return;
     }
 
+    const midiFile = list.find((file) => /\.(mid|midi)$/i.test(file.name));
+    if (midiFile) {
+      await handleMidiFile(midiFile);
+      return;
+    }
+
     let audioLoaded = false;
     let jsonLoaded = false;
     const unsupported: string[] = [];
@@ -1921,6 +2013,7 @@ function bootstrap(): void {
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.mp3') || lower.endsWith('.wav')) {
         uploadedAudioFile = file;
+        clearImportedMidi();
         if (importedNoteFlow?.originalAudioBytes) {
           importedNoteFlow = null;
           importedNoteFlowLabel = '';
@@ -1937,7 +2030,7 @@ function bootstrap(): void {
 
     refreshTrackSelectionUI();
     if (!audioLoaded && !jsonLoaded) {
-      showStatus('error', `仅支持 .noteflow、MP3、WAV 或 NoteFlow JSON 文件（无法识别：${unsupported.join('、')}）。`);
+      showStatus('error', `仅支持 MP3 / WAV、.noteflow、.mid 或 NoteFlow JSON 文件（无法识别：${unsupported.join('、')}）。`);
       return;
     }
 
@@ -1983,6 +2076,21 @@ function bootstrap(): void {
     importedNoteFlowLabel = '';
     showStatus('hidden');
     refreshTrackSelectionUI();
+  });
+
+  el.clearMidiBtn.addEventListener('click', () => {
+    clearImportedMidi();
+    showStatus('hidden');
+    refreshTrackSelectionUI();
+  });
+
+  el.midiTrackSelect.addEventListener('change', () => {
+    if (!importedMidi) return;
+    selectedMidiTrackId = el.midiTrackSelect.value || importedMidi.defaultTrackId;
+    const track = importedMidi.tracks.find((item) => item.id === selectedMidiTrackId);
+    if (track) {
+      showStatus('info', `已切换 MIDI 靶位轨道：${track.name}（${track.noteCount} 音符）。`);
+    }
   });
 
   function formatMinSec(sec: number): string {
@@ -2190,6 +2298,16 @@ function bootstrap(): void {
   }
 
   async function prepareSelectedSong(ctx: AudioContext): Promise<LoadedSongBundle> {
+    if (importedMidi) {
+      showStatus('info', '正在合成 MIDI 多轨音频并生成关卡...', 12);
+      return buildMidiSongBundle(
+        importedMidi,
+        selectedMidiTrackId || importedMidi.defaultTrackId,
+        ctx,
+        (pct) => showStatus('info', '正在合成 MIDI 多轨音频...', 12 + pct * 0.84),
+      );
+    }
+
     if (importedNoteFlow?.originalAudioBytes) {
       showStatus('info', '正在解码 .noteflow 音频与分轨...', 12);
       const audioBuffer = await ctx.decodeAudioData(importedNoteFlow.originalAudioBytes.slice(0));
