@@ -155,7 +155,7 @@ function midiToHz(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
-const LOBBY_VOLUME_SCALE = 0.56;
+const LOBBY_VOLUME_SCALE = 0.78;
 const SCHEDULE_INTERVAL_MS = 50;
 const LOOKAHEAD_SEC = 0.16;
 
@@ -250,8 +250,7 @@ export class LobbyBgmEngine {
     if (muted) {
       this.applyGainRamp(0.12);
     } else if (this.desiredActive) {
-      this.tryStartScheduler();
-      this.applyGainRamp(0.35);
+      void this.unlockAndActivate();
     }
   }
 
@@ -291,19 +290,23 @@ export class LobbyBgmEngine {
     }
   }
 
-  unlockAndActivate(): void {
-    if (this.disposed || !this.desiredActive || this.muted) return;
-    if (this.audioCtx.state === 'suspended') {
-      void this.audioCtx.resume().then(() => {
-        if (!this.disposed && this.desiredActive && !this.muted) {
-          this.tryStartScheduler();
-          this.applyGainRamp(0.5);
-        }
-      }).catch(() => {});
-    } else if (this.audioCtx.state === 'running') {
-      this.tryStartScheduler();
-      this.applyGainRamp(0.4);
+  unlockAndActivate(): Promise<boolean> {
+    if (this.disposed || !this.desiredActive || this.muted) {
+      return Promise.resolve(false);
     }
+    if (this.audioCtx.state !== 'running') {
+      return this.audioCtx.resume().then(() => {
+        if (!this.disposed && this.desiredActive && !this.muted && this.audioCtx.state === 'running') {
+          this.tryStartScheduler();
+          this.applyGainRamp(0.35);
+          return true;
+        }
+        return false;
+      }).catch(() => false);
+    }
+    this.tryStartScheduler();
+    this.applyGainRamp(0.3);
+    return Promise.resolve(true);
   }
 
   fadeOut(durationSec = 0.28): void {

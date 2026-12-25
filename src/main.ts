@@ -1296,6 +1296,12 @@ function bootstrap(): void {
   function ensureAudioAndEngine(): { ctx: AudioContext; eng: GameEngine } {
     if (!audioCtx) {
       audioCtx = new AudioContext();
+      audioCtx.addEventListener('statechange', () => {
+        if (audioCtx?.state === 'running' && isLobbyScreen(screen)) {
+          lobbyBgm?.activate();
+        }
+        syncBgmDockUI();
+      });
     }
     if (!lobbyBgm) {
       lobbyBgm = new LobbyBgmEngine(audioCtx, settings.musicVolume, loadLobbyBgmMuted());
@@ -1326,12 +1332,14 @@ function bootstrap(): void {
   }
 
   // Unlock & start lobby BGM gracefully on first user gesture
-  function handleFirstGestureUnlock(): void {
+  function handleFirstGestureUnlock(event: Event): void {
     if (!isLobbyScreen(screen)) return;
-    lobbyBgm?.unlockAndActivate();
-    window.setTimeout(syncBgmDockUI, 80);
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('#lobby-bgm-dock')) return;
+    void lobbyBgm?.unlockAndActivate().then(() => syncBgmDockUI());
   }
   window.addEventListener('pointerdown', handleFirstGestureUnlock, { passive: true });
+  window.addEventListener('click', handleFirstGestureUnlock, { passive: true });
   window.addEventListener('keydown', handleFirstGestureUnlock, { passive: true });
 
   // Live title-screen mouse parallax & BGM-reactive CSS pulse loop
@@ -1661,7 +1669,7 @@ function bootstrap(): void {
     if (lobbyBgm) {
       lobbyBgm.setMuted(false);
       saveLobbyBgmMuted(false);
-      if (screen === 'title' || screen === 'menu') lobbyBgm.unlockAndActivate();
+      if (isLobbyScreen(screen)) void lobbyBgm.unlockAndActivate().then(() => syncBgmDockUI());
       syncBgmDockUI();
     }
     syncSettingsUI();
@@ -1783,8 +1791,8 @@ function bootstrap(): void {
     const muted = !el.setLobbyBgmToggle.checked;
     lobbyBgm.setMuted(muted);
     saveLobbyBgmMuted(muted);
-    if (!muted && (screen === 'title' || screen === 'menu')) {
-      lobbyBgm.unlockAndActivate();
+    if (!muted && isLobbyScreen(screen)) {
+      void lobbyBgm.unlockAndActivate().then(() => syncBgmDockUI());
     }
     window.setTimeout(syncBgmDockUI, 60);
   });
@@ -2434,9 +2442,9 @@ function bootstrap(): void {
     const nextMuted = lobbyBgm.toggleMuted();
     saveLobbyBgmMuted(nextMuted);
     if (!nextMuted) {
-      lobbyBgm.unlockAndActivate();
+      void lobbyBgm.unlockAndActivate().then(() => syncBgmDockUI());
     }
-    window.setTimeout(syncBgmDockUI, 60);
+    syncBgmDockUI();
   });
 
   el.bgmNextBtn.addEventListener('click', () => {
@@ -2448,8 +2456,8 @@ function bootstrap(): void {
       lobbyBgm.setMuted(false);
       saveLobbyBgmMuted(false);
     }
-    lobbyBgm.unlockAndActivate();
-    window.setTimeout(syncBgmDockUI, 60);
+    void lobbyBgm.unlockAndActivate().then(() => syncBgmDockUI());
+    syncBgmDockUI();
   });
 
   el.startGameBtn.addEventListener('click', () => {
