@@ -14,7 +14,6 @@ import {
 import type { ArenaThemeCombo } from './game/arenaThemes';
 import { GameEngine } from './game/engine';
 import {
-  formatShareResultsText,
   getBuiltinTrackRecordKey,
   getBundleRecordKey,
   getPracticeRecordKey,
@@ -1046,10 +1045,7 @@ function renderAppShell(): HTMLElement {
     <div id="share-card-overlay" class="overlay-layer share-modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
       <div class="panel-card share-modal-card">
         <div class="share-modal-header">
-          <div>
-            <div id="share-modal-title" class="share-modal-title">战绩分享卡片</div>
-            <div class="share-modal-sub">可直接复制高清图片粘贴到 QQ / 微信 / Discord，或保存本地 PNG</div>
-          </div>
+          <div id="share-modal-title" class="share-modal-title">战绩分享卡片</div>
           <button id="share-close-btn" type="button" class="btn-icon-close" aria-label="关闭分享窗口">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" />
@@ -1062,8 +1058,6 @@ function renderAppShell(): HTMLElement {
         </div>
 
         <div class="share-modal-actions">
-          <button id="share-copy-text-btn" type="button" class="btn-secondary">复制文字</button>
-          <button id="share-download-btn" type="button" class="btn-secondary">保存 PNG</button>
           <button id="share-copy-img-btn" type="button" class="btn-primary">复制图片</button>
         </div>
       </div>
@@ -1255,8 +1249,6 @@ function bootstrap(): void {
     shareCloseBtn: document.getElementById('share-close-btn') as HTMLButtonElement,
     sharePreviewImg: document.getElementById('share-preview-img') as HTMLImageElement,
     shareCopyImgBtn: document.getElementById('share-copy-img-btn') as HTMLButtonElement,
-    shareDownloadBtn: document.getElementById('share-download-btn') as HTMLButtonElement,
-    shareCopyTextBtn: document.getElementById('share-copy-text-btn') as HTMLButtonElement,
     resultsRetryBtn: document.getElementById('results-retry-btn') as HTMLButtonElement,
     resultsMenuBtn: document.getElementById('results-menu-btn') as HTMLButtonElement,
     practiceRecordBadge: document.getElementById('practice-record-badge') as HTMLElement,
@@ -2615,30 +2607,6 @@ function bootstrap(): void {
     syncLockPrompt();
   });
 
-  async function copyTextToClipboard(text: string): Promise<boolean> {
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        // Fallback below when clipboard permission is restricted
-      }
-    }
-    try {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.setAttribute('readonly', '');
-      textarea.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      const copied = document.execCommand('copy');
-      textarea.remove();
-      return copied;
-    } catch {
-      return false;
-    }
-  }
-
   function closeShareModal(): void {
     shareModalOpen = false;
     el.shareCardOverlay.classList.add('hidden');
@@ -2672,15 +2640,13 @@ function bootstrap(): void {
       currentShareUrl = URL.createObjectURL(blob);
       el.sharePreviewImg.src = currentShareUrl;
       el.shareCopyImgBtn.textContent = '复制图片';
-      el.shareCopyTextBtn.textContent = '复制文字';
-      el.shareDownloadBtn.textContent = '保存 PNG';
       shareModalOpen = true;
       el.shareCardOverlay.classList.remove('hidden');
     } catch {
-      const bpm = currentBundle?.level.bpm ? Math.round(currentBundle.level.bpm) : undefined;
-      const shareText = formatShareResultsText(lastResults, { bpm, isNewBest: lastResultsIsNewBest });
-      const ok = await copyTextToClipboard(shareText);
-      flashShareButton(el.resultsShareBtn, ok ? '已复制文字 ✓' : '分享失败', '分享战绩');
+      el.resultsShareLabel.textContent = '生成失败';
+      window.setTimeout(() => {
+        el.resultsShareLabel.textContent = '分享战绩';
+      }, 1800);
       return;
     }
     el.resultsShareLabel.textContent = '分享战绩';
@@ -2697,31 +2663,15 @@ function bootstrap(): void {
   });
 
   el.shareCopyImgBtn.addEventListener('click', async () => {
-    if (!currentShareBlob) return;
+    if (!currentShareBlob || !lastResults) return;
     const ok = await copyImageBlobToClipboard(currentShareBlob);
     if (ok) {
-      flashShareButton(el.shareCopyImgBtn, '已复制图片，去粘贴 ✓', '复制图片');
+      flashShareButton(el.shareCopyImgBtn, '已复制图片 ✓', '复制图片');
     } else {
-      flashShareButton(el.shareCopyImgBtn, '浏览器不支持，请点保存 PNG', '复制图片');
+      const safeTitle = lastResults.title.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) || 'result';
+      downloadBlob(currentShareBlob, `NoteShot-${safeTitle}-${lastResults.grade}.png`);
+      flashShareButton(el.shareCopyImgBtn, '已保存 PNG ✓', '复制图片');
     }
-  });
-
-  el.shareDownloadBtn.addEventListener('click', () => {
-    if (!currentShareBlob || !lastResults) return;
-    const safeTitle = lastResults.title.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) || 'result';
-    downloadBlob(currentShareBlob, `NoteShot-${safeTitle}-${lastResults.grade}.png`);
-    flashShareButton(el.shareDownloadBtn, '已保存 PNG ✓', '保存 PNG');
-  });
-
-  el.shareCopyTextBtn.addEventListener('click', async () => {
-    if (!lastResults) return;
-    const bpm = currentBundle?.level.bpm ? Math.round(currentBundle.level.bpm) : undefined;
-    const shareText = formatShareResultsText(lastResults, {
-      bpm,
-      isNewBest: lastResultsIsNewBest,
-    });
-    const ok = await copyTextToClipboard(shareText);
-    flashShareButton(el.shareCopyTextBtn, ok ? '已复制文字 ✓' : '复制失败', '复制文字');
   });
 
   el.resultsMenuBtn.addEventListener('click', () => {

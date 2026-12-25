@@ -1475,7 +1475,7 @@ input[type='range'] {
 
 .share-modal-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
@@ -1484,12 +1484,6 @@ input[type='range'] {
   font-size: 20px;
   font-weight: 800;
   color: var(--text-main);
-}
-
-.share-modal-sub {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--text-muted);
 }
 
 .share-preview-frame {
