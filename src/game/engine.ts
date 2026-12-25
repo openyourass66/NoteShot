@@ -11,7 +11,7 @@ import {
   selectAutoAimTarget,
   type AutoAimAnchor,
 } from './autoPreview';
-import { BULLSEYE_RATIO, GOOD_WINDOW_S, ScoringEngine } from './scoring';
+import { BULLSEYE_RATIO, GOOD_WINDOW_S, GREAT_WINDOW_S, ScoringEngine } from './scoring';
 import { horizontalToVerticalFov, radiansPerMouseCount } from './sensitivity';
 import { SoundEngine } from './soundEngine';
 import { FirstPersonViewmodel } from './viewmodel';
@@ -797,7 +797,7 @@ export class GameEngine {
       }
 
       if (time > target.beatTime + GOOD_WINDOW_S) {
-        this.removeTarget(active, true);
+        this.removeTarget(active, false);
         this.miss(target);
       } else {
         this.updateHead(active, time);
@@ -857,31 +857,37 @@ export class GameEngine {
     const approach = clamp((target.beatTime - time) / lead, 0, 1);
     const flash = 1 - clamp((time - active.shieldAt) / SHIELD_FLASH_S, 0, 1);
     const ignition = 1 - clamp((time - (target.beatTime - GOOD_WINDOW_S)) / 0.12, 0, 1);
+    const expireWindow = Math.max(0.05, GOOD_WINDOW_S - GREAT_WINDOW_S);
+    const expireProgress = clamp((time - (target.beatTime + GREAT_WINDOW_S)) / expireWindow, 0, 1);
+    const expireAlpha = 1 - expireProgress * 0.82;
+    const expireScale = 1 - expireProgress * 0.28;
 
-    ball.material.opacity = armed ? 1 : (isLight ? 0.62 : 0.36) + flash * 0.24;
-    ball.material.transparent = !armed;
-    ball.material.depthWrite = armed;
+    active.group.scale.setScalar(expireScale);
+
+    ball.material.opacity = (armed ? 1 : (isLight ? 0.62 : 0.36) + flash * 0.24) * expireAlpha;
+    ball.material.transparent = !armed || expireProgress > 0;
+    ball.material.depthWrite = armed && expireProgress === 0;
     ball.material.emissive.setHex(flash > 0.55 ? targetPalette.shieldFlash : color);
     const armedEmissive = isLight ? 0.48 + ignition * 0.22 : 0.98 + ignition * 0.45;
     const shieldedEmissive = isLight ? 0.22 : 0.32;
-    ball.material.emissiveIntensity = (armed ? armedEmissive : shieldedEmissive) + flash * 0.65;
+    ball.material.emissiveIntensity = ((armed ? armedEmissive : shieldedEmissive) + flash * 0.65) * expireAlpha;
     ball.position.z = -Math.sin(flash * Math.PI) * 0.22;
 
     core.position.z = ball.position.z + radius + 0.012;
     core.material.color.setHex(armed || flash > 0.45 ? targetPalette.coreArmed : color);
-    core.material.opacity = armed ? 1 : 0.48 + flash * 0.46;
+    core.material.opacity = (armed ? 1 : 0.48 + flash * 0.46) * expireAlpha;
     core.scale.setScalar(1 + (armed ? ignition * 0.13 : flash * 0.08));
 
     ring.material.color.setHex(armed || flash > 0 ? targetPalette.ringArmed : color);
-    ring.material.opacity = armed ? 0.92 : (isLight ? 0.64 : 0.48) + flash * 0.34;
+    ring.material.opacity = (armed ? 0.92 : (isLight ? 0.64 : 0.48) + flash * 0.34) * expireAlpha;
     ring.scale.setScalar(radius * (1.05 + approach * 1.6 + flash * 0.48));
     if (accent) {
-      accent.material.opacity = (armed ? 0.85 : 0.55) + 0.1 * Math.cos(time * 12);
+      accent.material.opacity = ((armed ? 0.85 : 0.55) + 0.1 * Math.cos(time * 12)) * expireAlpha;
       accent.scale.setScalar(1 + (armed ? ignition * 0.14 : flash * 0.16));
     }
     if (harmonic) {
       const shimmer = Math.sin(time * 8);
-      harmonic.material.opacity = (armed ? 0.62 : 0.35) + shimmer * 0.09;
+      harmonic.material.opacity = ((armed ? 0.62 : 0.35) + shimmer * 0.09) * expireAlpha;
       harmonic.scale.setScalar(1 + shimmer * 0.03);
     }
   }

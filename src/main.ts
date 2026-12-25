@@ -1022,10 +1022,12 @@ function renderAppShell(): HTMLElement {
         <div class="modal-actions results-actions">
           <button id="results-share-btn" type="button" class="btn-secondary btn-share-results">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
-              <rect x="9" y="9" width="11" height="11" rx="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <span id="results-share-label">复制战绩</span>
+            <span id="results-share-label">分享战绩</span>
           </button>
           <div class="results-actions-primary">
             <button id="results-menu-btn" type="button" class="btn-secondary">换一首歌</button>
@@ -2123,7 +2125,7 @@ function bootstrap(): void {
       shareResetTimer = null;
     }
     el.resultsShareBtn.classList.remove('copied');
-    el.resultsShareLabel.textContent = '复制战绩';
+    el.resultsShareLabel.textContent = '分享战绩';
 
     el.resultsTitle.textContent = results.title;
     el.resultsSubtitle.textContent = `${SOURCE_LABELS[results.sourceMode]} · CRIT ${results.critPerfects} · PERFECT ${results.perfects} · GREAT ${results.greats} · GOOD ${results.goods} · MISS ${results.misses}`;
@@ -2596,13 +2598,13 @@ function bootstrap(): void {
     if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
     if (ok) {
       el.resultsShareBtn.classList.add('copied');
-      el.resultsShareLabel.textContent = '已复制战绩 ✓';
+      el.resultsShareLabel.textContent = '已复制，去分享 ✓';
     } else {
-      el.resultsShareLabel.textContent = '复制失败';
+      el.resultsShareLabel.textContent = '分享失败';
     }
     shareResetTimer = window.setTimeout(() => {
       el.resultsShareBtn.classList.remove('copied');
-      el.resultsShareLabel.textContent = '复制战绩';
+      el.resultsShareLabel.textContent = '分享战绩';
       shareResetTimer = null;
     }, 2000);
   });
