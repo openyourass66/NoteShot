@@ -14,6 +14,18 @@ interface TickNote {
   velocity: number;
   channel: number;
   program: number;
+  gain: number;
+  bendIndex: number;
+}
+
+type ChannelEvent =
+  | { tick: number; type: 'note'; note: TickNote }
+  | { tick: number; type: 'control'; controller: number; value: number }
+  | { tick: number; type: 'bend'; value: number };
+
+interface PitchBend {
+  time: number;
+  ratio: number;
 }
 
 interface TempoEvent {
@@ -40,7 +52,9 @@ interface ParsedTrack {
   endTick: number;
 }
 
-const notePrograms = new WeakMap<NoteFlowNote, number>();
+const notePlayback = new WeakMap<NoteFlowNote, Pick<TickNote, 'program' | 'gain' | 'bendIndex'> & {
+  bends: PitchBend[];
+}>();
 // Keep the full timing map available for rendering without changing the import result schema.
 const timingMetadata = new WeakMap<MidiImportResult, {
   segments: TimingSegment[];
@@ -91,13 +105,21 @@ class MidiReader {
   }
 }
 
-function parseTrack(reader: MidiReader, tempos: TempoEvent[], meters: MeterEvent[]): ParsedTrack {
+function parseTrack(
+  reader: MidiReader, tempos: TempoEvent[], meters: MeterEvent[], channels: ChannelEvent[][],
+): ParsedTrack {
   const track: ParsedTrack = { notes: [], endTick: 0 };
   const programs = new Uint8Array(16);
-  const active = new Map<number, Omit<TickNote, 'end'>[]>();
+  const active = new Map<number, TickNote[]>();
   const decoder = new TextDecoder();
   let tick = 0;
   let runningStatus = 0;
+
+  const finishNote = (note: TickNote) => {
+    if (note.start >= tick) return;
+    note.end = tick;
+    track.notes.push(note);
+  };
 
   while (reader.remaining) {
     tick += reader.vlq();
@@ -131,9 +153,7 @@ function parseTrack(reader: MidiReader, tempos: TempoEvent[], meters: MeterEvent
         case 0x2f:
           if (data.length || reader.remaining) throw new Error('MIDI 数据损坏：音轨结束事件无效');
           for (const notes of active.values()) {
-            for (const note of notes) {
-              if (note.start < tick) track.notes.push({ ...note, end: tick });
-            }
+            for (const note of notes) finishNote(note);
           }
           track.endTick = tick;
           return track;
@@ -156,22 +176,71 @@ function parseTrack(reader: MidiReader, tempos: TempoEvent[], meters: MeterEvent
     }
     if (type === 0xd0) continue;
     const value = reader.dataByte();
+    if (type === 0xe0) {
+      channels[channel].push({ tick, type: 'bend', value: data | (value << 7) });
+      continue;
+    }
+    if (type === 0xb0) {
+      channels[channel].push({ tick, type: 'control', controller: data, value });
+      continue;
+    }
     if (type !== 0x80 && type !== 0x90) continue;
 
     const key = channel * 128 + data;
     const notes = active.get(key);
     if (type === 0x90 && value > 0) {
-      const note = { start: tick, pitch: data, velocity: value, channel, program: programs[channel] };
+      const note: TickNote = {
+        start: tick, end: tick, pitch: data, velocity: value, channel, program: programs[channel], gain: 1, bendIndex: 0,
+      };
+      channels[channel].push({ tick, type: 'note', note });
       if (notes) notes.push(note);
       else active.set(key, [note]);
     } else if (notes) {
-      const note = notes.shift()!;
-      if (note.start < tick) track.notes.push({ ...note, end: tick });
+      finishNote(notes.shift()!);
       if (notes.length === 0) active.delete(key);
     }
   }
 
   throw new Error('MIDI 数据损坏：缺少音轨结束事件');
+}
+
+function applyChannelEvents(events: ChannelEvent[], secondsAt: (tick: number) => number): PitchBend[] {
+  const bends: PitchBend[] = [];
+  let volume = 127;
+  let expression = 127;
+  let rpnMsb = 127;
+  let rpnLsb = 127;
+  let bendRange = 2;
+  let bend = 8192;
+
+  // Stable sorting preserves controller and note-on order within each track at the same tick.
+  for (const event of events.sort((a, b) => a.tick - b.tick)) {
+    if (event.type === 'note') {
+      event.note.gain = (volume / 127) * (expression / 127);
+      event.note.bendIndex = bends.length;
+      continue;
+    }
+    if (event.type === 'control') {
+      switch (event.controller) {
+        case 7: volume = event.value; continue;
+        case 11: expression = event.value; continue;
+        case 101: rpnMsb = event.value; continue;
+        case 100: rpnLsb = event.value; continue;
+        case 98:
+        case 99: rpnMsb = rpnLsb = 127; continue;
+        case 6:
+          if (rpnMsb !== 0 || rpnLsb !== 0) continue;
+          bendRange = event.value;
+          break;
+        default: continue;
+      }
+    } else {
+      bend = event.value;
+    }
+    const ratio = 2 ** (((bend - 8192) / 8192) * bendRange / 12);
+    if (ratio !== (bends.at(-1)?.ratio ?? 1)) bends.push({ time: secondsAt(event.tick), ratio });
+  }
+  return bends;
 }
 
 function makeTiming(tempos: TempoEvent[], division: number): TimingSegment[] {
@@ -217,7 +286,7 @@ function timingAt(segments: TimingSegment[], tick: number): TimingSegment {
 
 function makeTrack(
   raw: ParsedTrack, index: number, group: string, notes: TickNote[], split: boolean,
-  secondsAt: (tick: number) => number,
+  secondsAt: (tick: number) => number, channelBends: PitchBend[][],
 ): MidiTrackInfo {
   const id = 'track-' + index + '-' + group;
   const isPercussion = notes[0].channel === DRUM_CHANNEL;
@@ -235,7 +304,9 @@ function makeTrack(
       id: id + '-note-' + (i + 1), start_s: secondsAt(note.start), end_s: secondsAt(note.end),
       midi: note.pitch, strength: null, velocity: note.velocity,
     };
-    notePrograms.set(result, note.program);
+    notePlayback.set(result, {
+      program: note.program, gain: note.gain, bendIndex: note.bendIndex, bends: channelBends[note.channel],
+    });
     return result;
   });
   return {
@@ -266,6 +337,7 @@ function melodyScore(track: MidiTrackInfo): number {
   if (/melody|lead|vocal|right|主旋律|人声|右手/i.test(name)) score += 3;
   if (/piano|钢琴/i.test(name)) score += 0.8;
   if (/bass|贝斯|低音|左手/i.test(name) || (track.program !== undefined && track.program >= 32 && track.program <= 39)) score -= 4;
+  if (track.program !== undefined && track.program >= 112 && track.program <= 127) score -= 4;
   return score + Math.min(1, track.noteCount / 8);
 }
 
@@ -286,12 +358,13 @@ export function parseMidiFile(buffer: ArrayBuffer, fallbackTitle?: string): Midi
   const rawTracks: ParsedTrack[] = [];
   const tempos: TempoEvent[] = [];
   const meters: MeterEvent[] = [];
+  const channels: ChannelEvent[][] = Array.from({ length: 16 }, () => []);
   while (reader.remaining) {
     const chunkType = reader.read(4);
     const data = reader.take(reader.read(4));
     if (chunkType !== 0x4d54726b) continue;
     if (rawTracks.length === trackCount) throw new Error('MIDI 数据损坏：音轨数量与文件头不符');
-    rawTracks.push(parseTrack(new MidiReader(data), tempos, meters));
+    rawTracks.push(parseTrack(new MidiReader(data), tempos, meters, channels));
   }
   if (rawTracks.length !== trackCount) throw new Error('MIDI 数据损坏：音轨数量与文件头不符');
 
@@ -300,6 +373,7 @@ export function parseMidiFile(buffer: ArrayBuffer, fallbackTitle?: string): Midi
     const segment = timingAt(segments, tick);
     return segment.seconds + (tick - segment.tick) * segment.secondsPerTick;
   };
+  const channelBends = channels.map(events => applyChannelEvents(events, secondsAt));
   const tracks: MidiTrackInfo[] = [];
   let endTick = 0;
   for (const [index, raw] of rawTracks.entries()) {
@@ -313,7 +387,7 @@ export function parseMidiFile(buffer: ArrayBuffer, fallbackTitle?: string): Midi
     }
     for (const [channel, notes] of [...groups].sort(([a], [b]) => a - b)) {
       const group = format === 0 ? String(channel) : channel === DRUM_CHANNEL ? 'drums' : 'melody';
-      tracks.push(makeTrack(raw, index, group, notes, groups.size > 1, secondsAt));
+      tracks.push(makeTrack(raw, index, group, notes, groups.size > 1, secondsAt, channelBends));
     }
   }
   if (!tracks.length) throw new Error('MIDI 文件中没有有效音符');
@@ -386,19 +460,21 @@ function beatAccents(midi: MidiImportResult): AudioAnalysisData['drumOnsets'] {
   return onsets;
 }
 
-function pitchedVoice(pitch: number, program: number): (time: number) => number {
-  const omega = TAU * 440 * 2 ** ((pitch - 69) / 12);
+function pitchedVoice(program: number): (time: number, phase: number) => number {
+  if (program >= 112) {
+    return (time, phase) => (0.65 * Math.sin(phase) + 0.35 * Math.sin(phase * 1.58)) * Math.exp(-time * 36);
+  }
   if (program >= 32 && program <= 39) {
-    return time => (Math.sin(omega * time) + 0.22 * Math.sin(2 * omega * time)) * Math.exp(-time * 0.8);
+    return (time, phase) => (Math.sin(phase) + 0.22 * Math.sin(2 * phase)) * Math.exp(-time * 0.8);
   }
   if ((program >= 24 && program <= 31) || (program >= 104 && program <= 111)) {
-    return time => (Math.sin(omega * time) + 0.35 * Math.sin(3 * omega * time) * Math.exp(-time * 14)) * Math.exp(-time * 5);
+    return (time, phase) => (Math.sin(phase) + 0.35 * Math.sin(3 * phase) * Math.exp(-time * 14)) * Math.exp(-time * 5);
   }
   if (program >= 80 && program <= 103) {
-    return time => 0.63 * Math.sin(omega * time) + 0.22 * Math.sin(2 * omega * time) + 0.15 * Math.sin(omega * 1.006 * time);
+    return (_time, phase) => 0.63 * Math.sin(phase) + 0.22 * Math.sin(2 * phase) + 0.15 * Math.sin(phase * 1.006);
   }
-  return time => (Math.sin(omega * time) + 0.21 * Math.sin(2 * omega * time)
-    + 0.24 * Math.sin(omega * 2.998 * time) * Math.exp(-time * 12)) * Math.exp(-time * 1.4);
+  return (time, phase) => (Math.sin(phase) + 0.21 * Math.sin(2 * phase)
+    + 0.24 * Math.sin(phase * 2.998) * Math.exp(-time * 12)) * Math.exp(-time * 1.4);
 }
 
 function drumVoice(pitch: number, seed: number): { length: number; signal: (time: number) => number } {
@@ -447,18 +523,35 @@ export async function buildMidiSongBundle(
     const pan = track === selectedTrack || track.isPercussion ? 0 : index % 2 === 0 ? -0.26 : 0.26;
     const level = track === selectedTrack ? 0.34 : track.isPercussion ? 0.29 : 0.21;
     for (const note of track.notes) {
-      const noteGain = level * note.velocity / 127;
+      const playback = notePlayback.get(note);
+      const program = playback?.program ?? track.program ?? 0;
+      const isEffect = !track.isPercussion && program >= 120;
+      const noteGain = level * (note.velocity / 127) * (playback?.gain ?? 1) * (isEffect ? 0.045 : 1);
       const leftGain = noteGain * Math.sqrt((1 - pan) / 2);
       const rightGain = noteGain * Math.sqrt((1 + pan) / 2);
-      const voice = track.isPercussion
-        ? drumVoice(note.midi, Math.round(note.start_s * rate) + note.midi)
-        : { length: note.end_s - note.start_s + 0.025, signal: pitchedVoice(note.midi, notePrograms.get(note) ?? track.program ?? 0) };
       const first = Math.round(note.start_s * rate);
+      const isPitched = !track.isPercussion && !isEffect;
+      const voice = isPitched
+        ? { length: Math.min(note.end_s - note.start_s + 0.025, program >= 112 ? 0.16 : Infinity), signal: pitchedVoice(program) }
+        : drumVoice(isEffect ? 42 : note.midi, first + note.midi);
       const length = Math.min(left.length - first, Math.ceil(voice.length * rate));
+      const bends = isPitched ? playback?.bends : undefined;
+      let bendIndex = playback?.bendIndex ?? 0;
+      let nextBend = bends?.[bendIndex];
+      let nextBendSample = nextBend ? Math.round(nextBend.time * rate) : Infinity;
+      const baseStep = isPitched ? TAU * 440 * 2 ** ((note.midi - 69) / 12) / rate : 0;
+      let phaseStep = baseStep * (bends?.[bendIndex - 1]?.ratio ?? 1);
+      let phase = 0;
       for (let i = 0; i < length; i++) {
+        while (nextBend && first + i >= nextBendSample) {
+          phaseStep = baseStep * nextBend.ratio;
+          nextBend = bends?.[++bendIndex];
+          nextBendSample = nextBend ? Math.round(nextBend.time * rate) : Infinity;
+        }
         const time = i / rate;
         const envelope = Math.min(1, (time + 1 / rate) / 0.003, (voice.length - time) / 0.025);
-        const sample = voice.signal(time) * envelope;
+        const sample = voice.signal(time, phase) * envelope;
+        phase += phaseStep;
         left[first + i] += sample * leftGain;
         right[first + i] += sample * rightGain;
         if (++work >= 65_536) {

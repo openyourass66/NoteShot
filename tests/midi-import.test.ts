@@ -150,6 +150,75 @@ describe('MIDI song bundle', () => {
     expect(bundle.level.targets.filter(target => target.source === 'melody')).toMatchObject([{ midiPitch: 40 }]);
   });
 
+  it('renders channel pitch bends continuously through a held note and follows RPN bend sensitivity', async () => {
+    const melody = [event(0, 0x90, 69, 110), event(960, 0x80, 69, 0), endOfTrack];
+    const midi = parseMidiFile(smf(1, [[
+      event(243, 0xe0, 127, 127),
+      event(237, 0xb0, 101, 0), event(0, 100, 0), event(0, 6, 12),
+      event(0, 101, 127), event(0, 100, 127), event(0, 6, 2),
+      event(240, 0xe0, 0, 0), endOfTrack,
+    ], melody]));
+    const { audioBuffer } = await buildMidiSongBundle(midi, midi.defaultTrackId, mockAudioContext());
+    const samples = audioBuffer.getChannelData(0);
+    const rate = audioBuffer.sampleRate;
+    const frequency = (start: number, end: number) => {
+      let cycles = 0;
+      for (let i = Math.round(start * rate); i < Math.round(end * rate); i++) {
+        if (samples[i - 1] < 0 && samples[i] >= 0) cycles++;
+      }
+      return cycles / (end - start);
+    };
+    expect(Math.abs(frequency(0.05, 0.25) - 440)).toBeLessThan(6);
+    expect(Math.abs(frequency(0.3, 0.5) - 440 * 2 ** (2 / 12))).toBeLessThan(6);
+    expect(Math.abs(frequency(0.55, 0.75) - 880)).toBeLessThan(6);
+    expect(Math.abs(frequency(0.8, 1) - 220)).toBeLessThan(6);
+
+    const unbent = parseMidiFile(smf(0, [melody]));
+    const dry = await buildMidiSongBundle(unbent, unbent.defaultTrackId, mockAudioContext());
+    const bendSample = Math.round(243 / 960 * rate);
+    expect(samples[bendSample]).toBeCloseTo(dry.audioBuffer.getChannelData(0)[bendSample], 6);
+    expect(samples[bendSample + 1]).not.toBeCloseTo(dry.audioBuffer.getChannelData(0)[bendSample + 1], 3);
+  });
+
+  it.each([[0, 127], [127, 0], [64, 127], [127, 64], [64, 64]])(
+    'applies channel volume %i and expression %i at note onset', async (volume, expression) => {
+      const render = async (controls: Event[]) => {
+        const midi = parseMidiFile(smf(0, [[
+          ...controls, event(0, 0x90, 69, 100), event(120, 0xb0, 7, 127), event(0, 11, 127),
+          event(120, 0x80, 69, 0), endOfTrack,
+        ]]));
+        const { audioBuffer } = await buildMidiSongBundle(midi, midi.defaultTrackId, mockAudioContext());
+        return audioBuffer.getChannelData(0);
+      };
+      const samples = await render([event(0, 0xb0, 7, volume), event(0, 11, expression)]);
+      if (volume === 0 || expression === 0) {
+        expect(samples.every(sample => sample === 0)).toBe(true);
+      } else {
+        const unscaled = await render([]);
+        for (const i of [205, 1205]) {
+          expect(Math.abs(unscaled[i])).toBeGreaterThan(0.01);
+          expect(Math.atanh(samples[i]) / Math.atanh(unscaled[i])).toBeCloseTo(volume * expression / 127 ** 2, 5);
+        }
+      }
+    },
+  );
+
+  it.each([112, 119, 120, 127])('deprioritizes GM program %i for melody and renders a short transient', async program => {
+    const midi = parseMidiFile(smf(1, [
+      [textMeta(0x03, 'Lead'), event(0, 0xc0, program), event(0, 0x90, 74, 115),
+        event(480, 0x80, 74, 0), endOfTrack],
+      [event(480, 0x91, 74, 115), event(480, 0x81, 74, 0), endOfTrack],
+    ]));
+    expect(midi.defaultTrackId).toBe(midi.tracks[1].id);
+    const { audioBuffer } = await buildMidiSongBundle(midi, midi.defaultTrackId, mockAudioContext());
+    const samples = audioBuffer.getChannelData(0);
+    const peak = (start: number, end: number) => samples.subarray(start, end)
+      .reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+    expect(peak(0, 1200)).toBeGreaterThan(0);
+    expect(peak(1300, 4000)).toBe(0);
+    if (program >= 120) expect(peak(0, 1200)).toBeLessThan(peak(4000, 5200) * 0.08);
+  });
+
   it('uses tempo-aware beat accents without a percussion track', async () => {
     const midi = parseMidiFile(smf(1, [
       [event(0, 0xff, 0x58, 4, 3, 2, 24, 8), tempo(480, 1_000_000), endOfTrack],

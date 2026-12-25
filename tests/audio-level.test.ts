@@ -1,10 +1,11 @@
 import { strToU8, zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { analyzeAudioBuffer, analyzePcmData, type AudioAnalysisData } from '../src/audio/analyzer';
 import { BUILTIN_TRACKS, generateBuiltinTrack } from '../src/audio/builtinTracks';
 import { parseNoteFlowArchive, parseNoteFlowJson } from '../src/audio/noteflowImport';
+import { SoundEngine } from '../src/game/soundEngine';
 import { generateLevel } from '../src/level/generator';
-import type { LevelData, LevelTarget, NoteFlowImportResult, NoteFlowNote } from '../src/types';
+import type { GameSettings, LevelData, LevelTarget, NoteFlowImportResult, NoteFlowNote } from '../src/types';
 
 const beat = { bpm: 124, first_beat_s: 0.32, reliable: true };
 const earlyNote = { id: 7, start_s: 0.5, end_s: 0.8, midi: 64, strength: null };
@@ -101,6 +102,77 @@ it.each([false, true])('NSDF 接受最小 lag 的峰并在无可靠音高后重�
   expect(melodyContour.at(-1)?.clarity).toBeGreaterThan(0.42);
 });
 
+it('NSDF 在相邻清晰帧直接识别八度跳进', () => {
+  const rate = 8000;
+  const frameSize = rate / 8;
+  const frequencies = [220, 440, 220, 880];
+  const samples = Float32Array.from({ length: frameSize * frequencies.length }, (_, i) => {
+    const frequency = frequencies[Math.floor(i / frameSize)];
+    return 0.2 * Math.sin(2 * Math.PI * frequency * i / rate);
+  });
+  const { melodyContour } = analyzePcmData(samples, rate);
+  expect(melodyContour.map(frame => frame.midiPitch)).toEqual([57, 69, 57, 81]);
+  expect(melodyContour.every(frame => (frame.clarity ?? 0) >= 0.42)).toBe(true);
+});
+
+it('自动预览按伴奏时钟调度基频并在暂停时取消排队的击中音', () => {
+  const makeNode = () => ({
+    connect: vi.fn((destination: unknown) => destination),
+    disconnect: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+  });
+  const makeOscillator = () => ({
+    ...makeNode(), frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+  });
+  const oscillators: ReturnType<typeof makeOscillator>[] = [];
+  let currentTime = 5;
+  const audioCtx = {
+    get currentTime() { return currentTime; },
+    state: 'running',
+    outputLatency: 0.08,
+    destination: makeNode(),
+    createGain: () => ({
+      ...makeNode(),
+      gain: {
+        value: 0, setTargetAtTime: vi.fn(), setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(),
+      },
+    }),
+    createDynamicsCompressor: () => ({ ...makeNode(), threshold: { value: 0 }, ratio: { value: 0 } }),
+    createBufferSource: makeNode,
+    createOscillator() {
+      const oscillator = makeOscillator();
+      oscillators.push(oscillator);
+      return oscillator;
+    },
+  } as unknown as AudioContext;
+  const sound = new SoundEngine(audioCtx, { audioOffsetMs: 0, musicVolume: 0.7, sfxVolume: 0.9 } as GameSettings);
+  sound.loadMusic(fakeAudioBuffer([new Float32Array(24_000)], 8000));
+  expect(sound.getAudioTimeForMusicTime(1)).toBeNull();
+  sound.startMusic(1);
+  expect(sound.getSongTime()).toBeCloseTo(0.92);
+  const hitTime = sound.getAudioTimeForMusicTime(1.04);
+  expect(hitTime).toBeCloseTo(5.04);
+  sound.playMelodyHit(69, 'crit_perfect', 0.8, 0.2, true, hitTime!);
+  expect(oscillators.map(node => node.frequency.setValueAtTime.mock.calls)).toEqual([[[440, hitTime]], [[880, hitTime]]]);
+  for (const oscillator of oscillators) expect(oscillator.start).toHaveBeenCalledWith(hitTime);
+
+  currentTime = 5.02;
+  sound.pauseMusic();
+  expect(sound.getAudioTimeForMusicTime(1.04)).toBeNull();
+  for (const oscillator of oscillators) expect(oscillator.stop).toHaveBeenLastCalledWith();
+  currentTime = 8;
+  sound.resumeMusic();
+  expect(sound.getAudioTimeForMusicTime(1.04)).toBeCloseTo(8.02);
+  sound.playDrumHit('good', 0.8, false, 7);
+  for (const oscillator of oscillators.slice(2)) expect(oscillator.start).toHaveBeenCalledWith(8);
+  sound.seekMusic(2, true);
+  for (const oscillator of oscillators.slice(2)) expect(oscillator.stop).toHaveBeenLastCalledWith();
+  expect(sound.getAudioTimeForMusicTime(2.03)).toBeCloseTo(8.03);
+  sound.dispose();
+});
+
 function makeAnalysis(duration: number, drumTimes: number[] = [], bpm = 120): AudioAnalysisData {
   return {
     duration, bpm, rmsTimeline: [], melodyContour: [],
@@ -145,6 +217,19 @@ it('auto 过滤低清晰度轮廓并保留与旋律同起的鼓点', () => {
   const level = generateLevel({ title: '鼓点优先', sourceMode: 'auto', analysis });
   expectPlayable(level);
   expect(level.targets.map(target => [target.beatTime, target.source])).toEqual([[1.02, 'drum'], [1.5, 'melody']]);
+});
+
+it.each([
+  [[68, 68, 69, 69, 68], [0.44, 0.51, 0.94, 0.96, 0.50]],
+  [[68, 69, 69, 69, 68], []],
+])('auto 根据音符内有效帧的中位音高生成旋律靶', (pitches, clarity) => {
+  const analysis = makeAnalysis(1);
+  analysis.melodyContour = pitches.map((midiPitch, i) => ({
+    time: 0.0625 + i * 0.125, midiPitch, energy: 0.2, clarity: clarity[i],
+  }));
+  const level = generateLevel({ title: '旋律轮廓', sourceMode: 'auto', analysis });
+  expect(level.targets.filter(target => target.source === 'melody'))
+    .toMatchObject([{ beatTime: 0, midiPitch: 69, noteDuration: 0.625 }]);
 });
 
 function expectInView(point: Aim) {
@@ -437,6 +522,35 @@ describe('关卡生成', () => {
     expect(level.targets.filter(target => target.isRun).map(target => target.beatTime)).toEqual(runStarts);
     expect(level.targets.find(target => target.beatTime === 1)?.noteDuration).toBeCloseTo(0.62, 9);
   });
+
+  it.each([
+    [0, 90, 90, 72],
+    [0.025, 90, 90, 72],
+    [0.025, 90, 75, 72],
+    [0.025, 90, 74, 60],
+  ])('和弦和双音优先保留高声部，力度差达到阈值时保留强音（%s 秒，%i / %i）',
+    (offset, lowVelocity, highVelocity, expectedMidi) => {
+      const level = imported(makeAnalysis(3), [
+        note(0.5, 0.7, 60, lowVelocity), note(0.5 + offset, 0.7, 72, highVelocity), note(1, 1.2, 72),
+      ]);
+      expectPlayable(level);
+      expect(level.targets.filter(target => target.source === 'melody').map(target => target.midiPitch))
+        .toEqual([expectedMidi, 72]);
+    });
+
+  it.each([
+    [53, 68, 90, 68],
+    [62, 72, 90, 72],
+    [68, 81, 91, 81],
+  ])('密集连音先比较力度，再比较与旋律线的距离和音高（%i / %i，后音力度 %i）',
+    (first, second, secondVelocity, expectedMidi) => {
+      const level = imported(makeAnalysis(3), [
+        note(0.5, 0.7, 67), note(1, 1.2, first), note(1.08, 1.25, second, secondVelocity),
+      ]);
+      expectPlayable(level);
+      expect(level.targets.filter(target => target.source === 'melody').map(target => target.midiPitch))
+        .toEqual([67, expectedMidi]);
+    });
 
   it('标记第一拍两侧 60ms 内的音符及显著强于两侧的音符', () => {
     const level = imported(makeAnalysis(8), [

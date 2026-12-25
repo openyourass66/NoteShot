@@ -26,7 +26,9 @@ function strikeStrength(velocity: number): number {
 export class SoundEngine {
   private readonly musicGain: GainNode;
   private readonly sfxGain: GainNode;
+  private readonly scheduledSfxGain: GainNode;
   private readonly limiter: DynamicsCompressorNode;
+  private readonly scheduledVoices = new Set<OscillatorNode>();
   private buffer: AudioBuffer | null = null;
   private source: AudioBufferSourceNode | null = null;
   private audioOffset = 0;
@@ -37,13 +39,17 @@ export class SoundEngine {
   constructor(private readonly audioCtx: AudioContext, settings: GameSettings) {
     this.musicGain = audioCtx.createGain();
     this.sfxGain = audioCtx.createGain();
+    this.scheduledSfxGain = audioCtx.createGain();
     this.limiter = audioCtx.createDynamicsCompressor();
     this.limiter.threshold.value = -10;
     this.limiter.ratio.value = 8;
     this.musicGain.connect(audioCtx.destination);
     this.sfxGain.connect(this.limiter).connect(audioCtx.destination);
+    // Keep scheduled hits on the same output path as the music, without compressor lookahead.
+    this.scheduledSfxGain.connect(audioCtx.destination);
     this.musicGain.gain.value = settings.musicVolume;
     this.sfxGain.gain.value = settings.sfxVolume;
+    this.scheduledSfxGain.gain.value = settings.sfxVolume;
     this.updateSettings(settings);
   }
 
@@ -51,6 +57,7 @@ export class SoundEngine {
     const now = this.audioCtx.currentTime;
     this.musicGain.gain.setTargetAtTime(settings.musicVolume, now, 0.015);
     this.sfxGain.gain.setTargetAtTime(settings.sfxVolume, now, 0.015);
+    this.scheduledSfxGain.gain.setTargetAtTime(settings.sfxVolume, now, 0.015);
     this.audioOffset = settings.audioOffsetMs / 1000;
   }
 
@@ -83,7 +90,6 @@ export class SoundEngine {
   }
 
   pauseMusic(): void {
-    if (!this.source) return;
     this.playhead = this.getRawMusicTime();
     this.detachSource();
     this.paused = true;
@@ -115,43 +121,41 @@ export class SoundEngine {
     return this.source !== null && this.getRawMusicTime() < (this.buffer?.duration ?? 0);
   }
 
-  playMelodyHit(midiPitch: number, judgment: HitJudgment, velocity = 1, noteDuration = 0.2, isAccent = false): void {
+  getAudioTimeForMusicTime(musicTime: number): number | null {
+    return this.isPlaying() ? this.startedAt + (musicTime - this.playhead) : null;
+  }
+
+  playMelodyHit(
+    midiPitch: number, judgment: HitJudgment, velocity = 1, noteDuration = 0.2, isAccent = false, startAtTime?: number,
+  ): void {
     const strength = strikeStrength(velocity);
     const frequency = midiFrequency(midiPitch);
-    const duration = Math.min(1.9, Math.max(0.16, noteDuration));
+    const duration = Math.min(1.9, Math.max(0.08, noteDuration));
     const sustained = noteDuration >= 0.38;
-    const attack = 0.004;
-    const decay = 0.065;
-    const release = sustained ? Math.min(0.42, duration * 0.32) : duration * 0.55;
+    const attack = isAccent ? 0.003 : 0.006;
+    const decay = 0.035;
+    const release = sustained ? Math.min(0.42, duration * 0.32) : duration * 0.4;
     const hold = duration - attack - decay - release;
     this.playVoice({
-      type: 'triangle', frequency, amplitude: 0.2 * strength,
+      type: 'sine', frequency, amplitude: (isAccent ? 0.2 : 0.17) * strength,
       attack, decay, sustain: sustained ? 0.44 : 0.28, hold, release,
-    });
-    this.tone(frequency * 3, 0.043 * strength, 0.042);
-    if (isAccent) {
-      this.playVoice({
-        type: 'sine', frequency: frequency / 2, amplitude: 0.11 * strength,
-        attack, decay, sustain: 0.36, hold, release,
-      });
-    }
+    }, startAtTime);
     if (judgment === 'perfect' || judgment === 'crit_perfect') {
-      this.tone(frequency * 2, 0.087 * strength, 0.13);
-    }
-    if (judgment === 'crit_perfect') {
-      this.tone(frequency * 4, 0.055 * strength, 0.17);
-      this.tone(frequency * 6, 0.038 * strength, 0.11);
+      this.playVoice({
+        type: 'sine', frequency: frequency * 2, amplitude: (judgment === 'crit_perfect' ? 0.032 : 0.025) * strength,
+        attack: 0.003, decay: 0.017, sustain: 0.12, hold: 0, release: 0.055,
+      }, startAtTime);
     }
   }
 
-  playDrumHit(judgment: HitJudgment, velocity = 1, isAccent = false): void {
+  playDrumHit(judgment: HitJudgment, velocity = 1, isAccent = false, startAtTime?: number): void {
     const strength = strikeStrength(velocity);
-    this.strike(215, isAccent ? 40 : 49, (isAccent ? 0.34 : 0.25) * strength, isAccent ? 0.15 : 0.1);
-    this.strike(1680, 520, 0.063 * strength, 0.023);
+    this.strike(215, isAccent ? 40 : 49, (isAccent ? 0.34 : 0.25) * strength, isAccent ? 0.15 : 0.1, startAtTime);
+    this.strike(1680, 520, 0.063 * strength, 0.023, startAtTime);
     if (judgment === 'perfect' || judgment === 'crit_perfect') {
-      this.strike(3120, 2200, 0.034 * strength, 0.053);
+      this.strike(3120, 2200, 0.034 * strength, 0.053, startAtTime);
     }
-    if (judgment === 'crit_perfect') this.strike(5300, 3600, 0.064 * strength, 0.027);
+    if (judgment === 'crit_perfect') this.strike(5300, 3600, 0.064 * strength, 0.027, startAtTime);
   }
 
   playEarlyShield(): void {
@@ -168,6 +172,7 @@ export class SoundEngine {
     this.buffer = null;
     this.musicGain.disconnect();
     this.sfxGain.disconnect();
+    this.scheduledSfxGain.disconnect();
     this.limiter.disconnect();
   }
 
@@ -190,6 +195,8 @@ export class SoundEngine {
   }
 
   private detachSource(): void {
+    for (const oscillator of this.scheduledVoices) oscillator.stop();
+    this.scheduledVoices.clear();
     const source = this.source;
     if (!source) return;
     this.source = null;
@@ -198,11 +205,11 @@ export class SoundEngine {
     source.disconnect();
   }
 
-  private strike(frequency: number, endFrequency: number, amplitude: number, release: number): void {
+  private strike(frequency: number, endFrequency: number, amplitude: number, release: number, startAtTime?: number): void {
     this.playVoice({
       type: 'triangle', frequency, endFrequency, amplitude,
       attack: 0.002, decay: 0.008, sustain: 0.44, hold: 0, release,
-    });
+    }, startAtTime);
   }
 
   private tone(frequency: number, amplitude: number, release: number): void {
@@ -212,30 +219,34 @@ export class SoundEngine {
     });
   }
 
-  private playVoice(voice: Voice): void {
+  private playVoice(voice: Voice, startAtTime?: number): void {
     const now = this.audioCtx.currentTime;
-    const peak = now + voice.attack;
+    const start = Math.max(now, startAtTime ?? now);
+    const peak = start + voice.attack;
     const decayEnd = peak + voice.decay;
     const releaseStart = decayEnd + voice.hold;
     const end = releaseStart + voice.release;
     const oscillator = this.audioCtx.createOscillator();
     const envelope = this.audioCtx.createGain();
     oscillator.type = voice.type;
-    oscillator.frequency.setValueAtTime(voice.frequency, now);
+    oscillator.frequency.setValueAtTime(voice.frequency, start);
     if (voice.endFrequency !== undefined) {
       oscillator.frequency.exponentialRampToValueAtTime(voice.endFrequency, end);
     }
-    envelope.gain.setValueAtTime(0, now);
+    envelope.gain.setValueAtTime(0, start);
     envelope.gain.linearRampToValueAtTime(voice.amplitude, peak);
     envelope.gain.exponentialRampToValueAtTime(voice.amplitude * voice.sustain, decayEnd);
     envelope.gain.setValueAtTime(voice.amplitude * voice.sustain, releaseStart);
     envelope.gain.exponentialRampToValueAtTime(SILENCE, end);
-    oscillator.connect(envelope).connect(this.sfxGain);
+    const scheduled = startAtTime !== undefined;
+    oscillator.connect(envelope).connect(scheduled ? this.scheduledSfxGain : this.sfxGain);
+    if (scheduled) this.scheduledVoices.add(oscillator);
     oscillator.onended = () => {
+      if (scheduled) this.scheduledVoices.delete(oscillator);
       oscillator.disconnect();
       envelope.disconnect();
     };
-    oscillator.start(now);
+    oscillator.start(start);
     oscillator.stop(end);
   }
 }

@@ -34,6 +34,7 @@ export interface GameEngineCallbacks {
 const RADIUS = ARENA_RADIUS;
 const WALL_RADIUS = ARENA_WALL_RADIUS;
 const LONG_NOTE_S = 0.38;
+const AUTO_HIT_LOOKAHEAD_S = 0.05;
 const TRACER_LIFETIME_S = 0.065;
 const SHIELD_FLASH_S = 0.19;
 const FORWARD = new THREE.Vector3(0, 0, 1);
@@ -137,6 +138,8 @@ export class GameEngine {
   private scoring: ScoringEngine | null = null;
   private targets: LevelTarget[] = [];
   private nextTarget = 0;
+  private autoTapTargets: LevelTarget[] = [];
+  private nextAutoTap = 0;
   private screen: GameScreen = 'menu';
   private playMode: PlayMode = 'manual';
   private autoAnchor: AutoAimAnchor = { yaw: 0, pitch: 0, time: 0 };
@@ -254,6 +257,7 @@ export class GameEngine {
     this.bundle = bundle;
     this.scoring = new ScoringEngine(bundle.level);
     this.targets = [...bundle.level.targets].sort((a, b) => a.spawnTime - b.spawnTime);
+    this.autoTapTargets = this.targets.filter(target => target.type === 'tap').sort((a, b) => a.beatTime - b.beatTime);
     this.sound.loadMusic(bundle.audioBuffer);
     this.publishHud();
   }
@@ -269,6 +273,10 @@ export class GameEngine {
     if (this.screen !== 'playing') return;
     this.screen = 'paused';
     this.sound.pauseMusic();
+    const playhead = this.sound.getRawMusicTime();
+    while (this.nextAutoTap > 0 && this.autoTapTargets[this.nextAutoTap - 1].beatTime >= playhead) {
+      this.nextAutoTap--;
+    }
     this.releaseLock();
     this.publishHud();
   }
@@ -279,6 +287,7 @@ export class GameEngine {
     this.lastRawTime = this.sound.getRawMusicTime();
     this.lastAudioTime = this.audioCtx.currentTime;
     this.screen = 'playing';
+    if (this.playMode === 'auto_preview') this.scheduleAutoTapAudio(this.lastRawTime);
     this.publishHud();
   }
 
@@ -312,6 +321,8 @@ export class GameEngine {
 
     const { spawnNow, nextTargetIndex, anchor } = partitionTargetsForSeek(this.targets, clampedTime);
     this.nextTarget = nextTargetIndex;
+    const nextAutoTap = this.autoTapTargets.findIndex(target => target.beatTime >= clampedTime);
+    this.nextAutoTap = nextAutoTap < 0 ? this.autoTapTargets.length : nextAutoTap;
     this.autoAnchor = anchor;
 
     for (const target of spawnNow) {
@@ -328,6 +339,7 @@ export class GameEngine {
     this.sound.seekMusic(clampedTime, wasPlaying);
 
     if (this.playMode === 'auto_preview') {
+      if (wasPlaying) this.scheduleAutoTapAudio(clampedTime);
       this.updateAutoAim(clampedTime, false);
     }
 
@@ -411,6 +423,7 @@ export class GameEngine {
     this.bundle = null;
     this.scoring = null;
     this.targets = [];
+    this.autoTapTargets = [];
     clearObject(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -545,16 +558,32 @@ export class GameEngine {
     this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.96 : 0.78);
     this.burstAt(active.group.position, color, judgment);
     if (target.noteDuration >= LONG_NOTE_S) this.addResonance(active.group.position, target.noteDuration);
-    if (this.bundle?.sourceMode === 'random_practice' || target.source === 'drum') {
-      this.sound.playDrumHit(judgment, target.velocity, target.isAccent);
-    } else {
-      this.sound.playMelodyHit(target.midiPitch, judgment, target.velocity, target.noteDuration, target.isAccent);
-    }
+    if (this.playMode !== 'auto_preview') this.playTapAudio(target, judgment);
     this.removeTarget(active);
     this.callbacks.onHitFeedback({
       kind: judgment, text: critical ? 'CRIT PERFECT' : judgment.toUpperCase(),
       timing, deltaMs, isBullseye,
     });
+  }
+
+  private playTapAudio(target: LevelTarget, judgment: HitJudgment, startAtTime?: number): void {
+    if (this.bundle?.sourceMode === 'random_practice' || target.source === 'drum') {
+      this.sound.playDrumHit(judgment, target.velocity, target.isAccent, startAtTime);
+    } else {
+      this.sound.playMelodyHit(target.midiPitch, judgment, target.velocity, target.noteDuration, target.isAccent, startAtTime);
+    }
+  }
+
+  private scheduleAutoTapAudio(rawTime: number): void {
+    // Audio follows the music clock even when visual calibration advances or delays a hit.
+    while (this.nextAutoTap < this.autoTapTargets.length) {
+      const target = this.autoTapTargets[this.nextAutoTap];
+      if (target.beatTime > rawTime + AUTO_HIT_LOOKAHEAD_S) break;
+      const audioTime = this.sound.getAudioTimeForMusicTime(target.beatTime);
+      if (audioTime === null) break;
+      this.playTapAudio(target, 'crit_perfect', audioTime);
+      this.nextAutoTap++;
+    }
   }
 
   private updateAutoAim(time: number, emitLookSway: boolean): void {
@@ -594,6 +623,7 @@ export class GameEngine {
     this.scoring?.reset();
     this.clearTargets();
     this.nextTarget = 0;
+    this.nextAutoTap = 0;
     this.lastRawTime = 0;
     this.audioOverrun = 0;
     this.songTime = 0;
@@ -706,6 +736,7 @@ export class GameEngine {
     }
 
     if (isAuto) {
+      this.scheduleAutoTapAudio(rawTime);
       this.updateAutoAim(time, true);
       // Fire any tap targets whose beatTime has arrived, in chronological order
       const dueTaps = Array.from(this.active.values())
@@ -772,11 +803,13 @@ export class GameEngine {
             const targetPalette = this.theme.palette.targets;
             const color = targetPalette[target.source];
             const critical = tickRes.judgment === 'crit_perfect';
-            const scaleOffsets = [0, 3, 5, 7, 10, 12, 10, 7];
-            const midi = target.midiPitch + scaleOffsets[tickIdx % scaleOffsets.length];
             this.viewmodel.triggerShot(color, critical ? 'crit' : 'normal');
             this.traceShot(depth, critical ? targetPalette.critFlash : color, critical, critical ? 0.92 : 0.72);
             this.burstAt(center, color, tickRes.judgment);
+            const scaleOffsets = [0, 3, 5, 7, 10, 12, 10, 7];
+            const midi = this.bundle?.sourceMode === 'random_practice'
+              ? target.midiPitch + scaleOffsets[tickIdx % scaleOffsets.length]
+              : target.midiPitch;
             this.sound.playMelodyHit(midi, tickRes.judgment, 0.75, Math.min(0.24, tickStep * 0.9), critical);
             this.callbacks.onHitFeedback({
               kind: tickRes.judgment,

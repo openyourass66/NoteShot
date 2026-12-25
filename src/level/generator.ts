@@ -110,9 +110,20 @@ function cleanNotes(input: NoteFlowNote[], duration: number): NoteFlowNote[] {
       cleaned.push(note);
       continue;
     }
-    const contextMidi = cleaned.at(-2)?.midi ?? audible[index + 1]?.midi ?? 67;
-    if (note.velocity > previous.velocity || (note.velocity === previous.velocity &&
-      Math.abs(note.midi - contextMidi) > Math.abs(previous.midi - contextMidi))) {
+    const velocityDelta = note.velocity - previous.velocity;
+    const higherPitch = note.midi > previous.midi;
+    let preferNote: boolean;
+    if (note.start_s - previous.start_s <= 0.025 + EPSILON) {
+      preferNote = Math.abs(velocityDelta) >= 16 ? velocityDelta > 0 : higherPitch;
+    } else if (velocityDelta !== 0) {
+      preferNote = velocityDelta > 0;
+    } else {
+      const contextMidi = cleaned.at(-2)?.midi ?? audible[index + 1]?.midi ?? 67;
+      const distance = Math.abs(note.midi - contextMidi);
+      const previousDistance = Math.abs(previous.midi - contextMidi);
+      preferNote = distance < previousDistance || (distance === previousDistance && higherPitch);
+    }
+    if (preferNote) {
       cleaned[cleaned.length - 1] = note;
     }
   }
@@ -251,9 +262,14 @@ function contourCues(
       time - (drums[drumIdx - 1]?.time ?? -Infinity) >= MIN_TARGET_INTERVAL - EPSILON &&
       (drums[drumIdx]?.time ?? Infinity) - time >= MIN_TARGET_INTERVAL - EPSILON;
     if (clearOfDrums) {
+      const frames = contour.slice(i, j);
+      const clearFrames = frames.filter(frame => (frame.clarity ?? 0) >= 0.65);
+      const pitches = (clearFrames.length ? clearFrames : frames).map(frame => frame.midiPitch).sort((a, b) => a - b);
+      const middle = Math.floor(pitches.length / 2);
+      const midi = Math.round((pitches[middle] + pitches[Math.floor((pitches.length - 1) / 2)]) / 2);
       melody.push({
         time,
-        midi: first.midiPitch,
+        midi,
         velocity: clamp(peak / melodyPeak, 0, 1),
         noteDuration: Math.max(0.08, end - time),
         source: 'melody',

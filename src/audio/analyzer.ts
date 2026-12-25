@@ -408,7 +408,6 @@ function* analyze(
   let crossings = 0;
   let pitchLen = 0;
   let midiPitch = 67;
-  let hasPitch = false;
 
   for (let i = 0; i < samples.length; i++) {
     const value = samples[i];
@@ -439,13 +438,9 @@ function* analyze(
         const nsdfPitch = estimatePitchNsdf(pitchBuf, pitchLen, pitchRate);
         if (nsdfPitch && nsdfPitch.clarity >= 0.35) {
           clarity = nsdfPitch.clarity;
-          midiPitch = hasPitch
-            ? midiPitch + Math.min(7, Math.max(-7, nsdfPitch.midi - midiPitch))
-            : nsdfPitch.midi;
-          hasPitch = true;
+          midiPitch = nsdfPitch.midi;
           framePitch = midiPitch;
         } else {
-          hasPitch = false;
           if (crossings > 1) {
             const frequency = crossings * sampleRate / (2 * count);
             const midi = 69 + 12 * Math.log2(frequency / 440);
@@ -453,8 +448,6 @@ function* analyze(
             clarity = nsdfPitch?.clarity ?? 0.2;
           }
         }
-      } else {
-        hasPitch = false;
       }
       melodyContour.push({
         time: (i + 1 - count / 2) / sampleRate,
