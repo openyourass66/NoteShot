@@ -26,7 +26,6 @@ function strikeStrength(velocity: number): number {
 export class SoundEngine {
   private readonly musicGain: GainNode;
   private readonly sfxGain: GainNode;
-  private readonly scheduledSfxGain: GainNode;
   private readonly limiter: DynamicsCompressorNode;
   private readonly scheduledVoices = new Set<OscillatorNode>();
   private buffer: AudioBuffer | null = null;
@@ -39,17 +38,18 @@ export class SoundEngine {
   constructor(private readonly audioCtx: AudioContext, settings: GameSettings) {
     this.musicGain = audioCtx.createGain();
     this.sfxGain = audioCtx.createGain();
-    this.scheduledSfxGain = audioCtx.createGain();
     this.limiter = audioCtx.createDynamicsCompressor();
-    this.limiter.threshold.value = -10;
-    this.limiter.ratio.value = 8;
-    this.musicGain.connect(audioCtx.destination);
-    this.sfxGain.connect(this.limiter).connect(audioCtx.destination);
-    // Keep scheduled hits on the same output path as the music, without compressor lookahead.
-    this.scheduledSfxGain.connect(audioCtx.destination);
+    this.limiter.threshold.value = -3;
+    this.limiter.ratio.value = 12;
+    if (this.limiter.knee) this.limiter.knee.value = 6;
+    if (this.limiter.attack) this.limiter.attack.value = 0.002;
+    if (this.limiter.release) this.limiter.release.value = 0.08;
+    // Route both music and SFX through the same master limiter so scheduled hits stay aligned without clipping.
+    this.musicGain.connect(this.limiter);
+    this.sfxGain.connect(this.limiter);
+    this.limiter.connect(audioCtx.destination);
     this.musicGain.gain.value = settings.musicVolume;
     this.sfxGain.gain.value = settings.sfxVolume;
-    this.scheduledSfxGain.gain.value = settings.sfxVolume;
     this.updateSettings(settings);
   }
 
@@ -57,7 +57,6 @@ export class SoundEngine {
     const now = this.audioCtx.currentTime;
     this.musicGain.gain.setTargetAtTime(settings.musicVolume, now, 0.015);
     this.sfxGain.gain.setTargetAtTime(settings.sfxVolume, now, 0.015);
-    this.scheduledSfxGain.gain.setTargetAtTime(settings.sfxVolume, now, 0.015);
     this.audioOffset = settings.audioOffsetMs / 1000;
   }
 
@@ -172,7 +171,6 @@ export class SoundEngine {
     this.buffer = null;
     this.musicGain.disconnect();
     this.sfxGain.disconnect();
-    this.scheduledSfxGain.disconnect();
     this.limiter.disconnect();
   }
 
@@ -239,7 +237,7 @@ export class SoundEngine {
     envelope.gain.setValueAtTime(voice.amplitude * voice.sustain, releaseStart);
     envelope.gain.exponentialRampToValueAtTime(SILENCE, end);
     const scheduled = startAtTime !== undefined;
-    oscillator.connect(envelope).connect(scheduled ? this.scheduledSfxGain : this.sfxGain);
+    oscillator.connect(envelope).connect(this.sfxGain);
     if (scheduled) this.scheduledVoices.add(oscillator);
     oscillator.onended = () => {
       if (scheduled) this.scheduledVoices.delete(oscillator);

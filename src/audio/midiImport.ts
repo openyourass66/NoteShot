@@ -574,14 +574,23 @@ export async function buildMidiSongBundle(
       time: note.start_s, midiPitch: note.midi, energy: note.velocity / 127,
     })),
   };
+  let peak = 0;
+  for (let i = 0; i < left.length; i++) {
+    const absLeft = Math.abs(left[i]);
+    const absRight = Math.abs(right[i]);
+    if (absLeft > peak) peak = absLeft;
+    if (absRight > peak) peak = absRight;
+  }
+  const headroomScale = peak > 0.88 ? 0.88 / peak : 1;
+
   const frameLength = Math.max(1, Math.round(rate * 0.125));
   let frames = 0;
   for (let first = 0; first < left.length; first += frameLength) {
     const end = Math.min(first + frameLength, left.length);
     let power = 0;
     for (let i = first; i < end; i++) {
-      left[i] = Math.tanh(left[i]);
-      right[i] = Math.tanh(right[i]);
+      left[i] = Math.tanh(left[i] * headroomScale);
+      right[i] = Math.tanh(right[i] * headroomScale);
       power += (left[i] ** 2 + right[i] ** 2) / 2;
     }
     analysis.rmsTimeline.push({ time: (first + end) / (2 * rate), rms: Math.sqrt(power / (end - first)) });
