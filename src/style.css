@@ -902,6 +902,11 @@ label:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  transition: opacity 0.18s ease;
+}
+
+.slider-item.is-muted {
+  opacity: 0.52;
 }
 
 .slider-header {

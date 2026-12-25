@@ -1,7 +1,7 @@
 import './style.css';
 import { analyzeAudioBuffer } from './audio/analyzer';
 import { BUILTIN_TRACKS, generateBuiltinTrack } from './audio/builtinTracks';
-import { LobbyBgmEngine } from './audio/lobbyBgm';
+import { DEFAULT_LOBBY_BGM_VOLUME, LobbyBgmEngine } from './audio/lobbyBgm';
 import { buildMidiSongBundle, parseMidiFile } from './audio/midiImport';
 import { parseNoteFlowArchive, parseNoteFlowJson } from './audio/noteflowImport';
 import {
@@ -98,6 +98,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   crosshair: { ...DEFAULT_CROSSHAIR },
   musicVolume: 0.72,
   sfxVolume: 0.9,
+  lobbyBgmVolume: DEFAULT_LOBBY_BGM_VOLUME,
   audioOffsetMs: 0,
 };
 
@@ -232,6 +233,7 @@ function loadSettings(): GameSettings {
       },
       musicVolume: clampNum(parsed.musicVolume, 0, 1, DEFAULT_SETTINGS.musicVolume),
       sfxVolume: clampNum(parsed.sfxVolume, 0, 1, DEFAULT_SETTINGS.sfxVolume),
+      lobbyBgmVolume: clampNum(parsed.lobbyBgmVolume, 0, 1, DEFAULT_SETTINGS.lobbyBgmVolume),
       audioOffsetMs: clampNum(parsed.audioOffsetMs, -150, 150, DEFAULT_SETTINGS.audioOffsetMs),
     };
   } catch {
@@ -975,6 +977,14 @@ function renderAppShell(): HTMLElement {
               </div>
               <input id="set-lobby-bgm-toggle" type="checkbox" class="toggle-switch" checked />
             </label>
+
+            <div id="set-lobby-bgm-vol-row" class="slider-item">
+              <div class="slider-header">
+                <span>背景音乐音量</span>
+                <span id="set-lobby-bgm-vol-val" class="slider-val">72%</span>
+              </div>
+              <input id="set-lobby-bgm-vol-slider" type="range" min="0" max="1" step="0.02" />
+            </div>
           </div>
         </div>
 
@@ -1212,6 +1222,9 @@ function bootstrap(): void {
     setOffsetSlider: document.getElementById('set-offset-slider') as HTMLInputElement,
     setOffsetVal: document.getElementById('set-offset-val') as HTMLElement,
     setLobbyBgmToggle: document.getElementById('set-lobby-bgm-toggle') as HTMLInputElement,
+    setLobbyBgmVolRow: document.getElementById('set-lobby-bgm-vol-row') as HTMLElement,
+    setLobbyBgmVolSlider: document.getElementById('set-lobby-bgm-vol-slider') as HTMLInputElement,
+    setLobbyBgmVolVal: document.getElementById('set-lobby-bgm-vol-val') as HTMLElement,
 
     trackList: document.getElementById('builtin-track-list') as HTMLElement,
     audioDropzone: document.getElementById('audio-dropzone') as HTMLElement,
@@ -1340,6 +1353,8 @@ function bootstrap(): void {
     el.bgmTrackTitle.textContent = `${track.name} · ${track.genre}`;
     if (muted) {
       el.bgmTrackSub.textContent = 'BGM 已静音 · 点击开启';
+    } else if (settings.lobbyBgmVolume <= 0.001) {
+      el.bgmTrackSub.textContent = `${track.bpm} BPM · 音量 0%`;
     } else if (waiting) {
       el.bgmTrackSub.textContent = `${track.bpm} BPM · 点击任意处渐入`;
     } else if (playing) {
@@ -1363,7 +1378,7 @@ function bootstrap(): void {
       });
     }
     if (!lobbyBgm) {
-      lobbyBgm = new LobbyBgmEngine(audioCtx, settings.musicVolume, loadLobbyBgmMuted());
+      lobbyBgm = new LobbyBgmEngine(audioCtx, settings.lobbyBgmVolume, loadLobbyBgmMuted());
     }
     if (!engine) {
       engine = new GameEngine(el.stage, audioCtx, { ...settings }, {
@@ -1693,13 +1708,17 @@ function bootstrap(): void {
     el.setSfxVal.textContent = `${Math.round(settings.sfxVolume * 100)}%`;
     el.setOffsetSlider.value = String(settings.audioOffsetMs);
     el.setOffsetVal.textContent = `${settings.audioOffsetMs > 0 ? '+' : ''}${Math.round(settings.audioOffsetMs)} ms`;
-    el.setLobbyBgmToggle.checked = !(lobbyBgm?.isMuted() ?? loadLobbyBgmMuted());
+    const lobbyBgmMuted = lobbyBgm?.isMuted() ?? loadLobbyBgmMuted();
+    el.setLobbyBgmToggle.checked = !lobbyBgmMuted;
+    el.setLobbyBgmVolRow.classList.toggle('is-muted', lobbyBgmMuted);
+    el.setLobbyBgmVolSlider.value = String(settings.lobbyBgmVolume);
+    el.setLobbyBgmVolVal.textContent = `${Math.round(settings.lobbyBgmVolume * 100)}%`;
 
     // Pause readout
     el.pauseSettingsReadout.textContent = `${profile.shortLabel} ${settings.sensitivity.toFixed(profile.decimals)} · ${settings.fov}°`;
 
     engine?.updateSettings({ ...settings, crosshair: { ...settings.crosshair } });
-    lobbyBgm?.setVolume(settings.musicVolume);
+    lobbyBgm?.setVolume(settings.lobbyBgmVolume);
     saveSettings(settings);
   }
 
@@ -1850,10 +1869,16 @@ function bootstrap(): void {
     const muted = !el.setLobbyBgmToggle.checked;
     lobbyBgm.setMuted(muted);
     saveLobbyBgmMuted(muted);
+    el.setLobbyBgmVolRow.classList.toggle('is-muted', muted);
     if (!muted && isLobbyScreen(screen)) {
       void lobbyBgm.unlockAndActivate().then(() => syncBgmDockUI());
     }
     window.setTimeout(syncBgmDockUI, 60);
+  });
+  el.setLobbyBgmVolSlider.addEventListener('input', () => {
+    settings.lobbyBgmVolume = clampNum(Number(el.setLobbyBgmVolSlider.value), 0, 1, DEFAULT_LOBBY_BGM_VOLUME);
+    syncSettingsUI();
+    syncBgmDockUI();
   });
 
   setSettingsTab(activeSettingsTab);

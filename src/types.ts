@@ -150,6 +150,7 @@ export interface GameSettings {
   crosshair: CrosshairSettings;
   musicVolume: number; // 0 .. 1, default 0.72
   sfxVolume: number; // 0 .. 1, default 0.9
+  lobbyBgmVolume: number; // 0 .. 1, default 0.72
   audioOffsetMs: number; // -150 .. 150, default 0
 }
 

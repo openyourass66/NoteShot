@@ -155,6 +155,7 @@ function midiToHz(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
+export const DEFAULT_LOBBY_BGM_VOLUME = 0.72;
 const LOBBY_VOLUME_SCALE = 0.78;
 const SCHEDULE_INTERVAL_MS = 50;
 const LOOKAHEAD_SEC = 0.16;
@@ -169,7 +170,7 @@ export class LobbyBgmEngine {
   private readonly noiseBuffer: AudioBuffer;
 
   private trackIndex = 0;
-  private musicVolume = 0.72;
+  private bgmVolume = DEFAULT_LOBBY_BGM_VOLUME;
   private muted = false;
   private desiredActive = false;
   private running = false;
@@ -181,8 +182,12 @@ export class LobbyBgmEngine {
   private lastChordTime = -10;
   private disposed = false;
 
-  constructor(private readonly audioCtx: AudioContext, initialVolume: number, initialMuted = false) {
-    this.musicVolume = initialVolume;
+  constructor(
+    private readonly audioCtx: AudioContext,
+    initialVolume = DEFAULT_LOBBY_BGM_VOLUME,
+    initialMuted = false,
+  ) {
+    this.bgmVolume = Math.min(1, Math.max(0, initialVolume));
     this.muted = initialMuted;
 
     this.masterGain = audioCtx.createGain();
@@ -232,15 +237,15 @@ export class LobbyBgmEngine {
   }
 
   isPlaying(): boolean {
-    return this.running && !this.muted && this.audioCtx.state === 'running';
+    return this.running && !this.muted && this.bgmVolume > 0.001 && this.audioCtx.state === 'running';
   }
 
   isWaitingForGesture(): boolean {
     return this.desiredActive && !this.muted && this.audioCtx.state !== 'running';
   }
 
-  setVolume(musicVolume: number): void {
-    this.musicVolume = Math.min(1, Math.max(0, musicVolume));
+  setVolume(bgmVolume: number): void {
+    this.bgmVolume = Math.min(1, Math.max(0, bgmVolume));
     this.applyGainRamp(0.08);
   }
 
@@ -363,8 +368,8 @@ export class LobbyBgmEngine {
   }
 
   private targetGain(): number {
-    if (!this.desiredActive || this.muted || this.musicVolume <= 0.001) return 0.0001;
-    return Math.max(0.0001, this.musicVolume * LOBBY_VOLUME_SCALE);
+    if (!this.desiredActive || this.muted || this.bgmVolume <= 0.001) return 0.0001;
+    return Math.max(0.0001, this.bgmVolume * LOBBY_VOLUME_SCALE);
   }
 
   private applyGainRamp(timeConstant: number): void {
