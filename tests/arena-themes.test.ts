@@ -126,24 +126,20 @@ describe('靶场主题三层组合系统', () => {
     const darkPalette = ARENA_PALETTES.find((p) => p.id === 'neon_cyber')!;
     const lightPalette = ARENA_PALETTES.find((p) => p.id === 'studio_white')!;
 
-    // 旋律靶在音调七彩模式下随音高变色，且按深/浅主题切换色板
-    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette, 'pitch_rainbow')).toBe(
+    // 旋律靶随音高变色，且按深/浅主题切换色板
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette)).toBe(
       getPitchScaleColor(60, false),
     );
-    expect(resolveTargetColor({ source: 'melody', midiPitch: 67 }, lightPalette, 'pitch_rainbow')).toBe(
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 67 }, lightPalette)).toBe(
       getPitchScaleColor(67, true),
     );
-    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette, 'pitch_rainbow')).not.toBe(
-      resolveTargetColor({ source: 'melody', midiPitch: 67 }, darkPalette, 'pitch_rainbow'),
+    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette)).not.toBe(
+      resolveTargetColor({ source: 'melody', midiPitch: 67 }, darkPalette),
     );
 
-    // 鼓点靶在音调七彩模式下仍保留主题专属色
-    expect(resolveTargetColor({ source: 'drum', midiPitch: 60 }, darkPalette, 'pitch_rainbow')).toBe(
+    // 鼓点靶保留主题专属色
+    expect(resolveTargetColor({ source: 'drum', midiPitch: 60 }, darkPalette)).toBe(
       darkPalette.targets.drum,
-    );
-    // 主题配色模式下回退为原有主题色
-    expect(resolveTargetColor({ source: 'melody', midiPitch: 60 }, darkPalette, 'theme')).toBe(
-      darkPalette.targets.melody,
     );
   });
 

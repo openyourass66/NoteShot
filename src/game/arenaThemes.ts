@@ -1,4 +1,4 @@
-import type { LevelTarget, TargetColorMode } from '../types';
+import type { LevelTarget } from '../types';
 
 export type ArenaArchitectureId =
   | 'cyber_bay'
@@ -1026,8 +1026,6 @@ export const PITCH_RAINBOW_LIGHT: readonly [number, number, number, number, numb
   0x691eab, // Si - 深紫罗兰
 ];
 
-export const PITCH_SCALE_LABELS: readonly string[] = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
-
 export function midiPitchToScaleIndex(midiPitch: number): number {
   if (!Number.isFinite(midiPitch)) return 0;
   const pitchClass = ((Math.round(midiPitch) % 12) + 12) % 12;
@@ -1041,17 +1039,15 @@ export function getPitchScaleColor(midiPitch: number, isLightPalette: boolean): 
 
 /**
  * 解析靶子主色：
- * - 音调七彩模式下，旋律靶按 MIDI 音高映射到 7 音阶色彩（自动适配深/浅背景）；
- * - 鼓点靶始终保留主题鼓点专属色，确保旋律与鼓点语义清晰区分；
- * - 主题配色模式下回退为原有主题双色。
+ * - 旋律靶按 MIDI 音高映射到 Do–Si 七音阶色彩（自动适配深/浅背景）；
+ * - 鼓点靶保留主题鼓点专属色，确保旋律与鼓点语义清晰区分。
  */
 export function resolveTargetColor(
   target: Pick<LevelTarget, 'source' | 'midiPitch'>,
   palette: ArenaPaletteSpec,
-  colorMode: TargetColorMode = 'pitch_rainbow',
 ): number {
-  if (colorMode === 'pitch_rainbow' && target.source === 'melody') {
+  if (target.source === 'melody') {
     return getPitchScaleColor(target.midiPitch, palette.isLight);
   }
-  return palette.targets[target.source];
+  return palette.targets.drum;
 }

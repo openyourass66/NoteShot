@@ -122,7 +122,6 @@ export interface NoteFlowImportResult {
 export type SensitivityProfileId = 'noteshot' | 'valorant' | 'cs2' | 'apex' | 'ow2';
 export type CrosshairStyle = 'cross' | 'dot' | 'cross_dot' | 'ring';
 export type WeaponModelId = 'usps' | 'ak47' | 'm4a1s' | 'deagle';
-export type TargetColorMode = 'pitch_rainbow' | 'theme';
 export type TrackDifficulty = 'warmup' | 'standard' | 'advanced' | 'speed';
 
 export interface WeaponModelMeta {
@@ -148,7 +147,6 @@ export interface GameSettings {
   fov: number; // horizontal FOV in degrees, 70..120
   showViewmodel: boolean;
   weaponModel: WeaponModelId;
-  targetColorMode: TargetColorMode;
   crosshair: CrosshairSettings;
   musicVolume: number; // 0 .. 1, default 0.72
   sfxVolume: number; // 0 .. 1, default 0.9

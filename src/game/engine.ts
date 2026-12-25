@@ -384,7 +384,6 @@ export class GameEngine {
   updateSettings(settings: GameSettings): void {
     if (this.disposed) return;
     const prevFov = this.settings.fov;
-    const prevColorMode = this.settings.targetColorMode;
     this.settings = { ...settings, crosshair: { ...settings.crosshair } };
     this.sound.updateSettings(settings);
     this.viewmodel.setWeapon(this.settings.weaponModel);
@@ -392,9 +391,6 @@ export class GameEngine {
     if (prevFov !== this.settings.fov) {
       this.camera.fov = horizontalToVerticalFov(this.settings.fov, this.camera.aspect);
       this.camera.updateProjectionMatrix();
-    }
-    if (prevColorMode !== this.settings.targetColorMode) {
-      this.refreshActiveTargetColors();
     }
   }
 
@@ -665,15 +661,14 @@ export class GameEngine {
   }
 
   private targetColor(target: LevelTarget): number {
-    return resolveTargetColor(target, this.theme.palette, this.settings.targetColorMode);
+    return resolveTargetColor(target, this.theme.palette);
   }
 
   private targetAccentColor(target: LevelTarget): number {
-    if (this.settings.targetColorMode === 'pitch_rainbow' && target.source === 'melody') {
+    if (target.source === 'melody') {
       return this.targetColor(target);
     }
-    const targetPalette = this.theme.palette.targets;
-    return target.source === 'drum' ? targetPalette.accentDrum : targetPalette.accentMelody;
+    return this.theme.palette.targets.accentDrum;
   }
 
   private refreshActiveTargetColors(): void {
