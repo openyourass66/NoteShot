@@ -14,6 +14,15 @@ import {
 import type { ArenaThemeCombo } from './game/arenaThemes';
 import { GameEngine } from './game/engine';
 import {
+  formatShareResultsText,
+  getBuiltinTrackRecordKey,
+  getBundleRecordKey,
+  getPracticeRecordKey,
+  loadAllRecords,
+  saveRunRecord,
+  type PersonalBestRecord,
+} from './game/records';
+import {
   SENSITIVITY_PROFILES,
   clampSensitivity,
   computeCmPer360,
@@ -339,7 +348,7 @@ function renderAppShell(): HTMLElement {
         <div class="title-accent-line" aria-hidden="true"></div>
 
         <p class="title-lead">
-          踩准每一拍，一枪锁定发光靶心。支持 NoteFlow 精修曲谱与本地音频，打开即进第一人称霓虹音律靶场。
+          踩准每一拍，一枪锁定发光靶心。支持&nbsp;NoteFlow&nbsp;精修曲谱与本地音频，打开即进第一人称霓虹音律靶场。
         </p>
 
         <div class="title-features">
@@ -467,7 +476,7 @@ function renderAppShell(): HTMLElement {
           <div class="section-box">
             <div class="section-title">
               <span>选择练枪模式</span>
-              <span class="optional-tag">配置自动保存</span>
+              <span id="practice-record-badge" class="optional-tag practice-record-tag">配置自动保存</span>
             </div>
             <div class="practice-mode-grid" data-practice-group="setup-preset">
               ${PRACTICE_PRESETS.map(
@@ -549,7 +558,7 @@ function renderAppShell(): HTMLElement {
                 <span class="brand-badge">选曲大厅</span>
               </div>
             </div>
-            <p class="brand-subtitle">纯净节奏点射 · 靶心弱点暴击 · 长音一枪延音共鸣 · PC 鼠标锁定 3D 霓虹靶场</p>
+            <p class="brand-subtitle">纯净节奏点射 · 靶心弱点暴击 · 长音延音共鸣 · PC 键鼠 3D 霓虹靶场</p>
           </div>
           <div class="brand-header-right">
             <div class="mode-legend">
@@ -583,6 +592,7 @@ function renderAppShell(): HTMLElement {
                   <span class="track-diff-badge ${diff.cls}">${diff.label}</span>
                 </div>
                 <div class="track-option-meta">${track.subtitle} · ${Math.round(track.duration)}s</div>
+                <div class="track-option-record hidden" data-record-track-id="${track.id}"></div>
               </button>`;
             }).join('')}
           </div>
@@ -965,9 +975,13 @@ function renderAppShell(): HTMLElement {
         <div class="modal-sub" id="results-subtitle">曲目完成</div>
 
         <div class="results-hero">
-          <div>
+          <div class="results-hero-left">
             <div class="metric-label">总分</div>
-            <div id="res-score" class="results-score-num">0</div>
+            <div class="results-score-row">
+              <div id="res-score" class="results-score-num">0</div>
+              <span id="res-new-best-badge" class="results-new-best hidden">NEW BEST</span>
+            </div>
+            <div id="res-record-meta" class="results-record-meta hidden"></div>
           </div>
           <div id="res-grade" class="grade-badge S">S</div>
         </div>
@@ -1005,9 +1019,18 @@ function renderAppShell(): HTMLElement {
           </div>
         </div>
 
-        <div class="modal-actions">
-          <button id="results-menu-btn" type="button" class="btn-secondary">换一首歌</button>
-          <button id="results-retry-btn" type="button" class="btn-primary">再打一次</button>
+        <div class="modal-actions results-actions">
+          <button id="results-share-btn" type="button" class="btn-secondary btn-share-results">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="results-share-label">复制战绩</span>
+          </button>
+          <div class="results-actions-primary">
+            <button id="results-menu-btn" type="button" class="btn-secondary">换一首歌</button>
+            <button id="results-retry-btn" type="button" class="btn-primary">再打一次</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1028,6 +1051,9 @@ function bootstrap(): void {
   let importedNoteFlowLabel = '';
   let currentBundle: LoadedSongBundle | null = null;
   let activePlayMode: PlayMode = 'manual';
+  let lastResults: ResultsSummary | null = null;
+  let lastResultsIsNewBest = false;
+  let shareResetTimer: number | null = null;
   let previewInlinePaused = false;
   let lastHudSongTime = 0;
   let lastHudDuration = 0;
@@ -1171,6 +1197,8 @@ function bootstrap(): void {
     resultsTitle: document.getElementById('results-title') as HTMLElement,
     resultsSubtitle: document.getElementById('results-subtitle') as HTMLElement,
     resScore: document.getElementById('res-score') as HTMLElement,
+    resNewBestBadge: document.getElementById('res-new-best-badge') as HTMLElement,
+    resRecordMeta: document.getElementById('res-record-meta') as HTMLElement,
     resGrade: document.getElementById('res-grade') as HTMLElement,
     resAccuracy: document.getElementById('res-accuracy') as HTMLElement,
     resBullseye: document.getElementById('res-bullseye') as HTMLElement,
@@ -1182,8 +1210,11 @@ function bootstrap(): void {
     resEarlyPct: document.getElementById('res-early-pct') as HTMLElement,
     resPerfectPct: document.getElementById('res-perfect-pct') as HTMLElement,
     resLatePct: document.getElementById('res-late-pct') as HTMLElement,
+    resultsShareBtn: document.getElementById('results-share-btn') as HTMLButtonElement,
+    resultsShareLabel: document.getElementById('results-share-label') as HTMLElement,
     resultsRetryBtn: document.getElementById('results-retry-btn') as HTMLButtonElement,
     resultsMenuBtn: document.getElementById('results-menu-btn') as HTMLButtonElement,
+    practiceRecordBadge: document.getElementById('practice-record-badge') as HTMLElement,
   };
 
   let calloutTimer: number | null = null;
@@ -1275,6 +1306,8 @@ function bootstrap(): void {
         onHitFeedback: handleHitFeedback,
         onPointerLockChange: handlePointerLockChange,
         onSongComplete: handleSongComplete,
+        onContextLost: handleWebglContextLost,
+        onContextRestored: handleWebglContextRestored,
       });
       engine.setLobbyPulseProvider(() => lobbyBgm!.getTelemetry());
       const initialTheme = engine.getTheme();
@@ -1375,6 +1408,37 @@ function bootstrap(): void {
       .forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.duration) === practiceConfig.durationSec));
 
     savePracticeConfig(practiceConfig);
+    refreshRecordBadges();
+  }
+
+  function formatCompactRecord(record: PersonalBestRecord): string {
+    return `${Math.round(record.bestScore).toLocaleString('zh-CN')} · ${record.bestAccuracyPct.toFixed(1)}%`;
+  }
+
+  function refreshRecordBadges(): void {
+    const records = loadAllRecords();
+
+    el.trackList.querySelectorAll<HTMLElement>('[data-record-track-id]').forEach((node) => {
+      const trackId = node.dataset.recordTrackId;
+      if (!trackId) return;
+      const rec = records[getBuiltinTrackRecordKey(trackId)];
+      if (!rec) {
+        node.classList.add('hidden');
+        node.innerHTML = '';
+        return;
+      }
+      node.classList.remove('hidden');
+      node.innerHTML = `<span class="record-grade-pill ${rec.bestGrade}">${rec.bestGrade}</span><span>最佳 ${formatCompactRecord(rec)}</span>`;
+    });
+
+    const practiceRec = records[getPracticeRecordKey(practiceConfig)];
+    if (practiceRec) {
+      el.practiceRecordBadge.classList.add('has-record');
+      el.practiceRecordBadge.innerHTML = `<span class="record-grade-pill ${practiceRec.bestGrade}">${practiceRec.bestGrade}</span><span>最佳 ${formatCompactRecord(practiceRec)} · ${practiceRec.plays} 局</span>`;
+    } else {
+      el.practiceRecordBadge.classList.remove('has-record');
+      el.practiceRecordBadge.textContent = '暂无纪录 · 配置自动保存';
+    }
   }
 
   el.setupPracticePanel.addEventListener('click', (event) => {
@@ -1392,6 +1456,24 @@ function bootstrap(): void {
 
   syncPracticeUI();
 
+  function syncDocumentTitle(): void {
+    if (screen === 'playing' && currentBundle) {
+      if (activePlayMode === 'auto_preview') {
+        document.title = `${previewInlinePaused ? '⏸' : '▶'} [自动预览] ${currentBundle.title} · NoteShot`;
+      } else {
+        document.title = `▶ ${currentBundle.title} · NoteShot`;
+      }
+    } else if (screen === 'paused') {
+      document.title = '❚❚ 已暂停 · NoteShot';
+    } else if (screen === 'preview_done') {
+      document.title = '预览结束 · NoteShot';
+    } else if (screen === 'results') {
+      document.title = '结算 · NoteShot';
+    } else {
+      document.title = BASE_DOC_TITLE;
+    }
+  }
+
   function syncPreviewHudUI(): void {
     const isPreview = activePlayMode === 'auto_preview';
     el.hudLayer.classList.toggle('is-auto-preview', isPreview);
@@ -1400,6 +1482,7 @@ function bootstrap(): void {
     el.hudPreviewControls.classList.toggle('hidden', !isPreview);
     el.hudEscHint.classList.toggle('hidden', isPreview);
     el.hudPreviewToggleBtn.textContent = previewInlinePaused ? '继续' : '暂停';
+    syncDocumentTitle();
   }
 
   function setScreen(next: AppScreen): void {
@@ -1420,6 +1503,7 @@ function bootstrap(): void {
       activePlayMode = 'manual';
       previewInlinePaused = false;
       syncPreviewHudUI();
+      refreshRecordBadges();
       lobbyBgm?.activate();
       syncBgmDockUI();
     } else {
@@ -1432,18 +1516,8 @@ function bootstrap(): void {
 
     if (next === 'playing' && currentBundle) {
       syncPreviewHudUI();
-      document.title = activePlayMode === 'auto_preview'
-        ? `▶ [自动预览] ${currentBundle.title} · NoteShot`
-        : `▶ ${currentBundle.title} · NoteShot`;
-    } else if (next === 'paused') {
-      document.title = '❚❚ 已暂停 · NoteShot';
-    } else if (next === 'preview_done') {
-      document.title = '预览结束 · NoteShot';
-    } else if (next === 'results') {
-      document.title = '结算 · NoteShot';
-    } else {
-      document.title = BASE_DOC_TITLE;
     }
+    syncDocumentTitle();
   }
 
   setScreen('title');
@@ -1954,6 +2028,27 @@ function bootstrap(): void {
     el.hudLockPrompt.classList.toggle('hidden', !needsLock);
   }
 
+  function handleWebglContextLost(): void {
+    if (screen === 'playing') {
+      previewInlinePaused = false;
+      setScreen('paused');
+      el.pauseSubtitle.textContent = '图形上下文暂时中断，正在等待显卡自动恢复…';
+    } else {
+      showStatus('info', '图形上下文已重置，正在自动恢复 3D 靶场…');
+    }
+  }
+
+  function handleWebglContextRestored(): void {
+    if (engine) {
+      applyThemeUI(engine.getTheme());
+    }
+    if (screen === 'paused') {
+      syncPracticeUI();
+    } else {
+      showStatus('hidden');
+    }
+  }
+
   function handlePointerLockChange(locked: boolean): void {
     if (!locked && screen === 'playing' && activePlayMode === 'manual') {
       engine?.pause();
@@ -1976,6 +2071,52 @@ function bootstrap(): void {
       setScreen('preview_done');
       return;
     }
+    lastResults = results;
+    lastResultsIsNewBest = false;
+
+    const recordOutcome = currentBundle
+      ? saveRunRecord(
+          getBundleRecordKey(currentBundle, currentBundle.sourceMode === 'builtin' ? selectedBuiltinId : null),
+          results,
+        )
+      : null;
+
+    if (recordOutcome) {
+      const showNewBest = recordOutcome.isNewBestScore && !recordOutcome.isFirstClear;
+      lastResultsIsNewBest = recordOutcome.isNewBestScore;
+      el.resNewBestBadge.classList.toggle('hidden', !recordOutcome.isNewBestScore);
+      el.resNewBestBadge.textContent = recordOutcome.isFirstClear ? '首次纪录' : 'NEW BEST';
+
+      if (showNewBest && recordOutcome.previousBestScore !== null) {
+        const deltaStr = Math.round(recordOutcome.scoreDelta).toLocaleString('zh-CN');
+        const prevStr = Math.round(recordOutcome.previousBestScore).toLocaleString('zh-CN');
+        el.resRecordMeta.textContent = `刷新个人最佳 +${deltaStr}（原纪录 ${prevStr}）`;
+        el.resRecordMeta.className = 'results-record-meta is-new-best';
+      } else if (recordOutcome.isFirstClear) {
+        el.resRecordMeta.textContent = '已自动保存为该曲目的首个本地个人纪录';
+        el.resRecordMeta.className = 'results-record-meta';
+      } else {
+        const bestStr = Math.round(recordOutcome.record.bestScore).toLocaleString('zh-CN');
+        const highlights: string[] = [];
+        if (recordOutcome.isNewBestGrade) highlights.push('刷新最高评级');
+        if (recordOutcome.isNewMaxCombo) highlights.push('刷新最大连击');
+        const suffix = highlights.length > 0 ? ` · ${highlights.join(' / ')}` : '';
+        el.resRecordMeta.textContent = `历史最佳 ${bestStr}（评级 ${recordOutcome.record.bestGrade}）${suffix}`;
+        el.resRecordMeta.className = highlights.length > 0 ? 'results-record-meta is-new-best' : 'results-record-meta';
+      }
+      refreshRecordBadges();
+    } else {
+      el.resNewBestBadge.classList.add('hidden');
+      el.resRecordMeta.className = 'results-record-meta hidden';
+    }
+
+    if (shareResetTimer !== null) {
+      window.clearTimeout(shareResetTimer);
+      shareResetTimer = null;
+    }
+    el.resultsShareBtn.classList.remove('copied');
+    el.resultsShareLabel.textContent = '复制战绩';
+
     el.resultsTitle.textContent = results.title;
     el.resultsSubtitle.textContent = `${SOURCE_LABELS[results.sourceMode]} · CRIT ${results.critPerfects} · PERFECT ${results.perfects} · GREAT ${results.greats} · GOOD ${results.goods} · MISS ${results.misses}`;
     el.resScore.textContent = Math.round(results.score).toLocaleString('zh-CN');
@@ -2410,6 +2551,52 @@ function bootstrap(): void {
     eng.start();
     if (!eng.isLocked()) eng.requestLock();
     syncLockPrompt();
+  });
+
+  async function copyTextToClipboard(text: string): Promise<boolean> {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fallback below when clipboard permission is restricted
+      }
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      textarea.remove();
+      return copied;
+    } catch {
+      return false;
+    }
+  }
+
+  el.resultsShareBtn.addEventListener('click', async () => {
+    if (!lastResults) return;
+    const bpm = currentBundle?.level.bpm ? Math.round(currentBundle.level.bpm) : undefined;
+    const shareText = formatShareResultsText(lastResults, {
+      bpm,
+      isNewBest: lastResultsIsNewBest,
+    });
+    const ok = await copyTextToClipboard(shareText);
+    if (shareResetTimer !== null) window.clearTimeout(shareResetTimer);
+    if (ok) {
+      el.resultsShareBtn.classList.add('copied');
+      el.resultsShareLabel.textContent = '已复制战绩 ✓';
+    } else {
+      el.resultsShareLabel.textContent = '复制失败';
+    }
+    shareResetTimer = window.setTimeout(() => {
+      el.resultsShareBtn.classList.remove('copied');
+      el.resultsShareLabel.textContent = '复制战绩';
+      shareResetTimer = null;
+    }, 2000);
   });
 
   el.resultsMenuBtn.addEventListener('click', () => {

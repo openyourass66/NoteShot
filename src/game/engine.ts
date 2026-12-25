@@ -27,6 +27,8 @@ export interface GameEngineCallbacks {
   }): void;
   onPointerLockChange: (locked: boolean) => void;
   onSongComplete: (results: ResultsSummary) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 const RADIUS = ARENA_RADIUS;
@@ -159,6 +161,7 @@ export class GameEngine {
   private isMouseDown = false;
   private lockAttempt = 0;
   private legacyRawRequest = false;
+  private contextLost = false;
   private disposed = false;
 
   constructor(
@@ -188,6 +191,8 @@ export class GameEngine {
     this.document.addEventListener('pointerlockerror', this.onLockError);
     this.document.addEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     this.view.addEventListener('mouseup', this.onMouseUp);
     this.view.addEventListener('blur', this.onBlur);
     this.view.addEventListener('resize', this.resize);
@@ -394,6 +399,8 @@ export class GameEngine {
     this.document.removeEventListener('pointerlockerror', this.onLockError);
     this.document.removeEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
     this.view.removeEventListener('mouseup', this.onMouseUp);
     this.view.removeEventListener('blur', this.onBlur);
     this.view.removeEventListener('resize', this.resize);
@@ -1114,9 +1121,31 @@ export class GameEngine {
     });
   }
 
+  private onWebglContextLost = (event: Event): void => {
+    event.preventDefault();
+    if (this.disposed) return;
+    this.contextLost = true;
+    if (this.screen === 'playing') {
+      this.pause();
+    }
+    this.callbacks.onContextLost?.();
+  };
+
+  private onWebglContextRestored = (): void => {
+    if (this.disposed) return;
+    this.contextLost = false;
+    this.arena.dispose();
+    this.arena = buildArena(this.scene, this.theme);
+    this.renderer.toneMappingExposure = this.theme.palette.exposure;
+    this.viewmodel.applyTheme(this.theme.palette.viewmodel);
+    this.resize();
+    this.callbacks.onContextRestored?.();
+  };
+
   private render = (timestamp: number): void => {
     if (this.disposed) return;
     this.frame = this.view.requestAnimationFrame(this.render);
+    if (this.contextLost) return;
     const dt = this.lastFrame === null ? 0 : Math.min(0.05, (timestamp - this.lastFrame) / 1000);
     this.lastFrame = timestamp;
     if (this.screen === 'playing') {

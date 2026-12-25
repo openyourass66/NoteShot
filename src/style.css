@@ -738,6 +738,48 @@ label:focus-visible {
   color: var(--text-muted);
 }
 
+.track-option-record {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #bfefff;
+  font-variant-numeric: tabular-nums;
+}
+
+.track-option-record.hidden {
+  display: none;
+}
+
+.practice-record-tag.has-record {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #bfefff;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-grade-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #061022;
+  line-height: 1;
+}
+
+.record-grade-pill.S { background: linear-gradient(135deg, #ffd166, #ff6b8b); }
+.record-grade-pill.A { background: linear-gradient(135deg, #4df2ff, #60a5fa); }
+.record-grade-pill.B { background: linear-gradient(135deg, #34d399, #38bdf8); }
+.record-grade-pill.C { background: #94a3b8; }
+
 /* Dropzone */
 .dropzone {
   position: relative;
@@ -923,18 +965,19 @@ input[type='range'] {
   padding: 12px 28px;
   border: none;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, #00c8ff, #3b82f6 55%, #a855f7);
+  background: linear-gradient(135deg, #0099e6, #2563eb 54%, #7c3aed);
   color: #ffffff;
   font-size: 15px;
   font-weight: 700;
+  text-shadow: 0 1px 2px rgba(4, 10, 28, 0.38);
   cursor: var(--cursor-pointer);
-  box-shadow: 0 8px 24px rgba(0, 200, 255, 0.32);
+  box-shadow: 0 8px 24px rgba(0, 160, 255, 0.34);
   transition: transform 0.12s, box-shadow 0.15s, opacity 0.15s;
 }
 
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 12px 30px rgba(0, 200, 255, 0.44);
+  box-shadow: 0 12px 30px rgba(0, 180, 255, 0.46);
 }
 
 .btn-primary:disabled {
@@ -1118,9 +1161,10 @@ input[type='range'] {
 
 .hud-preview-btn.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, #00c8ff, #3b82f6 58%, #a855f7);
+  background: linear-gradient(135deg, #0099e6, #2563eb 56%, #7c3aed);
   color: #ffffff;
-  box-shadow: 0 6px 18px rgba(0, 200, 255, 0.3);
+  text-shadow: 0 1px 2px rgba(4, 10, 28, 0.38);
+  box-shadow: 0 6px 18px rgba(0, 160, 255, 0.32);
 }
 
 .hud-preview-btn.primary:hover {
@@ -1351,11 +1395,68 @@ input[type='range'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 18px 20px;
   border-radius: var(--radius-md);
   background: var(--surface-strong);
   border: 1px solid var(--border);
   margin-bottom: 16px;
+}
+
+.results-hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.results-score-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.results-new-best {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffb703, #ff3d71);
+  color: #0b1020;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 4px 14px rgba(255, 61, 113, 0.35);
+}
+
+.results-record-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.results-record-meta.is-new-best {
+  color: #ffd166;
+  font-weight: 600;
+}
+
+.results-actions {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.results-actions-primary {
+  display: flex;
+  gap: 10px;
+}
+
+.btn-share-results {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn-share-results.copied {
+  border-color: #22d3a6;
+  background: rgba(34, 211, 166, 0.16);
+  color: #7dfce0;
 }
 
 .grade-badge {
