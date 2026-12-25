@@ -31,6 +31,9 @@ export class SoundEngine {
   private readonly scheduledVoices = new Set<OscillatorNode>();
   private buffer: AudioBuffer | null = null;
   private source: AudioBufferSourceNode | null = null;
+  private musicVolume = 0.72;
+  private bgmVolume = 0.72;
+  private useBgmVolume = false;
   private audioOffset = 0;
   private playhead = 0;
   private startedAt = 0;
@@ -51,21 +54,31 @@ export class SoundEngine {
     this.musicGain.connect(this.limiter);
     this.sfxGain.connect(this.limiter);
     this.limiter.connect(this.masterGain).connect(audioCtx.destination);
-    this.musicGain.gain.value = settings.musicVolume;
+    this.musicVolume = settings.musicVolume;
+    this.bgmVolume = settings.lobbyBgmVolume;
+    this.musicGain.gain.value = this.activeMusicVolume();
     this.sfxGain.gain.value = settings.sfxVolume;
     this.updateSettings(settings);
   }
 
   updateSettings(settings: GameSettings): void {
     const now = this.audioCtx.currentTime;
-    this.musicGain.gain.setTargetAtTime(settings.musicVolume, now, 0.015);
+    this.musicVolume = settings.musicVolume;
+    this.bgmVolume = settings.lobbyBgmVolume;
+    this.musicGain.gain.setTargetAtTime(this.activeMusicVolume(), now, 0.015);
     this.sfxGain.gain.setTargetAtTime(settings.sfxVolume, now, 0.015);
     this.audioOffset = settings.audioOffsetMs / 1000;
   }
 
-  loadMusic(buffer: AudioBuffer): void {
+  loadMusic(buffer: AudioBuffer, useBgmVolume = false): void {
     this.stopMusic();
     this.buffer = buffer;
+    this.useBgmVolume = useBgmVolume;
+    this.musicGain.gain.setTargetAtTime(this.activeMusicVolume(), this.audioCtx.currentTime, 0.015);
+  }
+
+  private activeMusicVolume(): number {
+    return this.useBgmVolume ? this.bgmVolume : this.musicVolume;
   }
 
   startMusic(offsetSeconds = 0): void {

@@ -260,7 +260,7 @@ export class GameEngine {
     this.scoring = new ScoringEngine(bundle.level);
     this.targets = [...bundle.level.targets].sort((a, b) => a.spawnTime - b.spawnTime);
     this.autoTapTargets = this.targets.filter(target => target.type === 'tap').sort((a, b) => a.beatTime - b.beatTime);
-    this.sound.loadMusic(bundle.audioBuffer);
+    this.sound.loadMusic(bundle.audioBuffer, bundle.sourceMode === 'random_practice');
     this.publishHud();
   }
 
