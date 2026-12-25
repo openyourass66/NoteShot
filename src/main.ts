@@ -12,11 +12,7 @@ import {
   generateRandomPracticeTrack,
   getPracticePresetMeta,
 } from './audio/randomPractice';
-import {
-  PITCH_RAINBOW_DARK,
-  PITCH_SCALE_LABELS,
-  type ArenaThemeCombo,
-} from './game/arenaThemes';
+import type { ArenaThemeCombo } from './game/arenaThemes';
 import { GameEngine } from './game/engine';
 import {
   getBuiltinTrackRecordKey,
@@ -57,7 +53,6 @@ import type {
   RandomPracticeConfig,
   ResultsSummary,
   SensitivityProfileId,
-  TargetColorMode,
   TargetSource,
   TimingCategory,
   TrackDifficulty,
@@ -100,7 +95,6 @@ const DEFAULT_SETTINGS: GameSettings = {
   fov: 103,
   showViewmodel: true,
   weaponModel: DEFAULT_WEAPON_MODEL,
-  targetColorMode: 'pitch_rainbow',
   crosshair: { ...DEFAULT_CROSSHAIR },
   musicVolume: 0.72,
   sfxVolume: 0.9,
@@ -229,9 +223,6 @@ function loadSettings(): GameSettings {
       fov: Math.round(clampNum(parsed.fov, 70, 120, DEFAULT_SETTINGS.fov)),
       showViewmodel: typeof parsed.showViewmodel === 'boolean' ? parsed.showViewmodel : DEFAULT_SETTINGS.showViewmodel,
       weaponModel: isWeaponModelId(parsed.weaponModel) ? parsed.weaponModel : DEFAULT_SETTINGS.weaponModel,
-      targetColorMode: parsed.targetColorMode === 'theme' || parsed.targetColorMode === 'pitch_rainbow'
-        ? (parsed.targetColorMode as TargetColorMode)
-        : DEFAULT_SETTINGS.targetColorMode,
       crosshair: {
         style,
         size: Math.round(clampNum(ch.size, 4, 24, DEFAULT_CROSSHAIR.size)),
@@ -316,14 +307,14 @@ function renderAppShell(): HTMLElement {
         <button id="hud-preview-play-btn" type="button" class="hud-preview-btn primary">亲自挑战</button>
         <button id="hud-preview-exit-btn" type="button" class="hud-preview-btn">退出预览</button>
       </div>
-      <div id="hud-theme-toast" class="hud-theme-toast" aria-live="polite">
-        <span id="hud-theme-toast-swatch" class="theme-swatch"></span>
-        <span id="hud-theme-toast-text"></span>
-      </div>
-
       <div id="crosshair" class="crosshair"></div>
       <div id="hit-callout" class="hit-callout"></div>
       <div id="hud-lock-prompt" class="hud-lock-prompt hidden">点击画面锁定鼠标开始瞄准</div>
+    </div>
+
+    <div id="hud-theme-toast" class="hud-theme-toast" aria-live="polite">
+      <span id="hud-theme-toast-swatch" class="theme-swatch"></span>
+      <span id="hud-theme-toast-text"></span>
     </div>
 
     <!-- Title / Start Screen Overlay -->
@@ -534,21 +525,6 @@ function renderAppShell(): HTMLElement {
           </div>
         </div>
 
-        <div class="theme-bar">
-          <div class="theme-bar-info">
-            <span id="practice-theme-swatch" class="theme-swatch"></span>
-            <span class="theme-bar-kicker">靶场主题</span>
-            <span id="practice-theme-name" class="theme-bar-name">—</span>
-            <span class="theme-bar-auto">开局自动随机</span>
-          </div>
-          <button id="practice-reroll-theme-btn" type="button" class="btn-theme-reroll">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-              <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>换一套</span>
-          </button>
-        </div>
-
         <div class="action-footer">
           <div class="pc-tip">左键踩拍点射 · Esc 暂停可随时返回切换模式 · Enter 立即开打</div>
           <div class="action-footer-buttons">
@@ -640,21 +616,6 @@ function renderAppShell(): HTMLElement {
             <label for="midi-track-select" class="midi-track-label">靶位轨道</label>
             <select id="midi-track-select" class="midi-track-select" aria-label="选择 MIDI 靶位轨道"></select>
           </div>
-        </div>
-
-        <div class="theme-bar">
-          <div class="theme-bar-info">
-            <span id="menu-theme-swatch" class="theme-swatch"></span>
-            <span class="theme-bar-kicker">靶场主题</span>
-            <span id="menu-theme-name" class="theme-bar-name">—</span>
-            <span class="theme-bar-auto">开局自动随机</span>
-          </div>
-          <button id="menu-reroll-theme-btn" type="button" class="btn-theme-reroll">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-              <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>换一套</span>
-          </button>
         </div>
 
         <div id="menu-status" class="status-banner hidden">
@@ -950,22 +911,6 @@ function renderAppShell(): HTMLElement {
               <input id="set-ch-outline-toggle" type="checkbox" class="toggle-switch" checked />
             </label>
           </div>
-
-          <div class="settings-block">
-            <label class="toggle-row">
-              <div class="toggle-text">
-                <span class="toggle-title">靶子按音调七彩变色</span>
-                <span class="toggle-desc">旋律靶随 Do–Si 七音阶切换七种高对比色彩，鼓点靶保留主题专属色；关闭则使用场景主题双色</span>
-              </div>
-              <input id="set-pitch-color-toggle" type="checkbox" class="toggle-switch" checked />
-            </label>
-            <div id="pitch-rainbow-preview" class="pitch-rainbow-preview" aria-label="七音阶靶子配色预览">
-              ${PITCH_RAINBOW_DARK.map((hex, idx) => {
-                const cssHex = `#${hex.toString(16).padStart(6, '0')}`;
-                return `<span class="pitch-swatch-chip"><span class="pitch-swatch-dot" style="background:${cssHex};box-shadow:0 0 8px ${cssHex}"></span>${PITCH_SCALE_LABELS[idx]}</span>`;
-              }).join('')}
-            </div>
-          </div>
         </div>
 
         <!-- Tab 3: Audio & Calibration -->
@@ -1188,16 +1133,10 @@ function bootstrap(): void {
     titleRerollThemeBtn: document.getElementById('title-reroll-theme-btn') as HTMLButtonElement,
 
     menuOverlay: document.getElementById('menu-overlay') as HTMLElement,
-    menuThemeSwatch: document.getElementById('menu-theme-swatch') as HTMLElement,
-    menuThemeName: document.getElementById('menu-theme-name') as HTMLElement,
-    menuRerollThemeBtn: document.getElementById('menu-reroll-theme-btn') as HTMLButtonElement,
     practiceSetupOverlay: document.getElementById('practice-setup-overlay') as HTMLElement,
     setupPracticePanel: document.getElementById('setup-practice-panel') as HTMLElement,
     practiceBackTitleBtn: document.getElementById('practice-back-title-btn') as HTMLButtonElement,
     practiceSettingsBtn: document.getElementById('practice-settings-btn') as HTMLButtonElement,
-    practiceThemeSwatch: document.getElementById('practice-theme-swatch') as HTMLElement,
-    practiceThemeName: document.getElementById('practice-theme-name') as HTMLElement,
-    practiceRerollThemeBtn: document.getElementById('practice-reroll-theme-btn') as HTMLButtonElement,
     practicePreviewBtn: document.getElementById('practice-preview-btn') as HTMLButtonElement,
     practiceStartBtn: document.getElementById('practice-start-btn') as HTMLButtonElement,
     pauseOverlay: document.getElementById('pause-overlay') as HTMLElement,
@@ -1240,8 +1179,6 @@ function bootstrap(): void {
     setChGapVal: document.getElementById('set-ch-gap-val') as HTMLElement,
     setChColorInput: document.getElementById('set-ch-color-input') as HTMLInputElement,
     setChOutlineToggle: document.getElementById('set-ch-outline-toggle') as HTMLInputElement,
-    setPitchColorToggle: document.getElementById('set-pitch-color-toggle') as HTMLInputElement,
-    pitchRainbowPreview: document.getElementById('pitch-rainbow-preview') as HTMLElement,
     setMusicSlider: document.getElementById('set-music-slider') as HTMLInputElement,
     setMusicVal: document.getElementById('set-music-val') as HTMLElement,
     setSfxSlider: document.getElementById('set-sfx-slider') as HTMLInputElement,
@@ -1337,16 +1274,16 @@ function bootstrap(): void {
     document.documentElement.dataset.arenaTone = isLight ? 'light' : 'dark';
 
     const swatchBg = `linear-gradient(135deg, ${ui.swatch[0]} 0%, ${ui.swatch[1]} 55%, ${ui.swatch[2]} 100%)`;
-    el.menuThemeSwatch.style.background = swatchBg;
-    el.practiceThemeSwatch.style.background = swatchBg;
     el.hudThemeToastSwatch.style.background = swatchBg;
 
-    el.menuThemeName.textContent = theme.label;
-    el.practiceThemeName.textContent = theme.label;
+    const rerollLabel = `切换靶场主题（当前：${theme.label} · 开局自动随机）`;
+    el.titleRerollThemeBtn.title = rerollLabel;
+    el.titleRerollThemeBtn.setAttribute('aria-label', rerollLabel);
   }
 
   function showThemeToast(theme: ArenaThemeCombo): void {
     el.hudThemeToastText.textContent = `靶场 · ${theme.label}`;
+    el.hudThemeToast.classList.toggle('in-lobby', isLobbyScreen(screen));
     el.hudThemeToast.classList.add('visible');
     if (themeToastTimer !== null) window.clearTimeout(themeToastTimer);
     themeToastTimer = window.setTimeout(() => {
@@ -1606,7 +1543,6 @@ function bootstrap(): void {
 
     const inLobby = isLobbyScreen(next);
     el.lobbyBgmDock.classList.toggle('hidden', !inLobby);
-    el.titleRerollThemeBtn.classList.toggle('hidden', next !== 'title');
 
     if (inLobby) {
       activePlayMode = 'manual';
@@ -1721,9 +1657,6 @@ function bootstrap(): void {
     el.setChGapVal.textContent = `${settings.crosshair.gap} px`;
     el.setChColorInput.value = settings.crosshair.color;
     el.setChOutlineToggle.checked = settings.crosshair.outline;
-    const isPitchRainbow = settings.targetColorMode === 'pitch_rainbow';
-    el.setPitchColorToggle.checked = isPitchRainbow;
-    el.pitchRainbowPreview.classList.toggle('is-muted', !isPitchRainbow);
     el.settingsOverlay.querySelectorAll<HTMLButtonElement>('[data-ch-color]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.chColor?.toLowerCase() === settings.crosshair.color.toLowerCase());
     });
@@ -1824,11 +1757,6 @@ function bootstrap(): void {
 
   el.setViewmodelToggle.addEventListener('change', () => {
     settings.showViewmodel = el.setViewmodelToggle.checked;
-    syncSettingsUI();
-  });
-
-  el.setPitchColorToggle.addEventListener('change', () => {
-    settings.targetColorMode = el.setPitchColorToggle.checked ? 'pitch_rainbow' : 'theme';
     syncSettingsUI();
   });
 
@@ -2621,10 +2549,6 @@ function bootstrap(): void {
     void launchRandomPractice(true, 'auto_preview');
   });
 
-  el.practiceRerollThemeBtn.addEventListener('click', () => {
-    rerollLobbyTheme();
-  });
-
   el.menuBackTitleBtn.addEventListener('click', () => {
     setScreen('title');
   });
@@ -2634,15 +2558,12 @@ function bootstrap(): void {
     const next = eng.randomizeTheme(true);
     themeManuallyRolled = true;
     applyThemeUI(next);
+    showThemeToast(next);
     if (lobbyBgm && !bgmManuallySwitched) {
       lobbyBgm.matchPalette(next.palette.id);
       syncBgmDockUI();
     }
   }
-
-  el.menuRerollThemeBtn.addEventListener('click', () => {
-    rerollLobbyTheme();
-  });
 
   el.titleRerollThemeBtn.addEventListener('click', () => {
     rerollLobbyTheme();
