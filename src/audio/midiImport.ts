@@ -490,14 +490,17 @@ function drumVoice(pitch: number, seed: number): { length: number; signal: (time
   const snare = pitch < 41;
   const open = pitch === 46 || pitch === 49 || pitch === 51 || pitch === 57;
   let previousNoise = 0;
+  let smoothNoise = 0;
   return {
-    length: snare ? 0.16 : open ? 0.28 : 0.075,
+    length: snare ? 0.16 : open ? 0.24 : 0.065,
     signal: time => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       const noise = seed / 0x8000_0000 - 1;
-      const tone = snare ? 0.74 * noise + 0.26 * Math.sin(TAU * 175 * time) : (noise - previousNoise) * 0.55;
-      previousNoise = noise;
-      return tone * Math.exp(-time * (snare ? 28 : open ? 19 : 62));
+      smoothNoise += 0.35 * (noise - smoothNoise);
+      const hp = smoothNoise - previousNoise;
+      previousNoise = smoothNoise;
+      const tone = snare ? 0.48 * smoothNoise + 0.32 * Math.sin(TAU * 175 * time) : hp * 0.28;
+      return tone * Math.exp(-time * (snare ? 28 : open ? 22 : 68));
     },
   };
 }
@@ -581,7 +584,7 @@ export async function buildMidiSongBundle(
     if (absLeft > peak) peak = absLeft;
     if (absRight > peak) peak = absRight;
   }
-  const headroomScale = peak > 0.88 ? 0.88 / peak : 1;
+  const headroomScale = peak > 0.78 ? 0.78 / peak : 1;
 
   const frameLength = Math.max(1, Math.round(rate * 0.125));
   let frames = 0;

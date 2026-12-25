@@ -27,6 +27,7 @@ export class SoundEngine {
   private readonly musicGain: GainNode;
   private readonly sfxGain: GainNode;
   private readonly limiter: DynamicsCompressorNode;
+  private readonly masterGain: GainNode;
   private readonly scheduledVoices = new Set<OscillatorNode>();
   private buffer: AudioBuffer | null = null;
   private source: AudioBufferSourceNode | null = null;
@@ -39,15 +40,17 @@ export class SoundEngine {
     this.musicGain = audioCtx.createGain();
     this.sfxGain = audioCtx.createGain();
     this.limiter = audioCtx.createDynamicsCompressor();
-    this.limiter.threshold.value = -3;
-    this.limiter.ratio.value = 12;
-    if (this.limiter.knee) this.limiter.knee.value = 6;
-    if (this.limiter.attack) this.limiter.attack.value = 0.002;
-    if (this.limiter.release) this.limiter.release.value = 0.08;
-    // Route both music and SFX through the same master limiter so scheduled hits stay aligned without clipping.
+    this.masterGain = audioCtx.createGain();
+    this.limiter.threshold.value = -8;
+    this.limiter.ratio.value = 6;
+    if (this.limiter.knee) this.limiter.knee.value = 12;
+    if (this.limiter.attack) this.limiter.attack.value = 0.006;
+    if (this.limiter.release) this.limiter.release.value = 0.18;
+    this.masterGain.gain.value = 0.78;
+    // Route both music and SFX through the same smooth master limiter and headroom stage.
     this.musicGain.connect(this.limiter);
     this.sfxGain.connect(this.limiter);
-    this.limiter.connect(audioCtx.destination);
+    this.limiter.connect(this.masterGain).connect(audioCtx.destination);
     this.musicGain.gain.value = settings.musicVolume;
     this.sfxGain.gain.value = settings.sfxVolume;
     this.updateSettings(settings);
@@ -136,8 +139,8 @@ export class SoundEngine {
     const release = sustained ? Math.min(0.42, duration * 0.32) : duration * 0.4;
     const hold = duration - attack - decay - release;
     this.playVoice({
-      type: 'sine', frequency, amplitude: (isAccent ? 0.2 : 0.17) * strength,
-      attack, decay, sustain: sustained ? 0.44 : 0.28, hold, release,
+      type: 'sine', frequency, amplitude: (isAccent ? 0.17 : 0.14) * strength,
+      attack, decay, sustain: sustained ? 0.42 : 0.26, hold, release,
     }, startAtTime);
     if (judgment === 'perfect' || judgment === 'crit_perfect') {
       this.playVoice({
@@ -172,6 +175,7 @@ export class SoundEngine {
     this.musicGain.disconnect();
     this.sfxGain.disconnect();
     this.limiter.disconnect();
+    this.masterGain.disconnect();
   }
 
   private beginPlayback(): void {
@@ -231,7 +235,8 @@ export class SoundEngine {
     if (voice.endFrequency !== undefined) {
       oscillator.frequency.exponentialRampToValueAtTime(voice.endFrequency, end);
     }
-    envelope.gain.setValueAtTime(0, start);
+    envelope.gain.setValueAtTime(0, now);
+    if (start > now) envelope.gain.setValueAtTime(0, start);
     envelope.gain.linearRampToValueAtTime(voice.amplitude, peak);
     envelope.gain.exponentialRampToValueAtTime(voice.amplitude * voice.sustain, decayEnd);
     envelope.gain.setValueAtTime(voice.amplitude * voice.sustain, releaseStart);
